@@ -98,4 +98,53 @@ def validate_evidence(challenge_type: str, params: dict, evidence: dict, duratio
             marginal=ok and best < t.follow_marginal_correlation,
         )
 
+    if challenge_type == "speak_digits":
+        voiced, corr, samples = _num(evidence, "voicedMs"), _num(evidence, "avCorrelation"), _num(evidence, "samples")
+        if None in (voiced, corr, samples):
+            return _violation("voice metrics missing")
+        if voiced < 0 or voiced > duration_ms + 250:  # type: ignore[operator]
+            return _violation(f"{voiced:.0f} ms of speech reported in a {duration_ms} ms response")
+        if not -1 <= corr <= 1:  # type: ignore[operator]
+            return _violation("audio-visual correlation outside −1…1")
+        if samples < t.voice_min_samples:  # type: ignore[operator]
+            return Verdict(False, f"Only {int(samples)} audio-visual samples — too few to judge")  # type: ignore[arg-type]
+        if voiced < t.voice_min_voiced_ms:  # type: ignore[operator]
+            return Verdict(False, f"Not enough speech detected ({voiced:.0f} ms, need {t.voice_min_voiced_ms} ms)", margin=voiced / t.voice_min_voiced_ms)  # type: ignore[operator]
+        if corr < t.voice_min_av_correlation:  # type: ignore[operator]
+            return Verdict(False, f"Speech did not match lip movement (r={corr:.2f}, need {t.voice_min_av_correlation:.2f})", margin=corr / t.voice_min_av_correlation)  # type: ignore[operator]
+        margin = corr / t.voice_min_av_correlation  # type: ignore[operator]
+        return Verdict(True, margin=margin, marginal=margin < t.marginal_factor)
+
+    if challenge_type == "spoof_scan":
+        # Liveness is not tested here; the scan exists to collect anti-spoof frames.
+        need_ms = params.get("duration_ms", policy.spoof_scan_ms)
+        if duration_ms < need_ms * 0.9:
+            return _violation(f"scan lasts {need_ms} ms but response lasted {duration_ms} ms")
+        return Verdict(True)
+
     return _violation(f"unknown challenge type {challenge_type!r}")
+
+
+@dataclass
+class SpoofCheck:
+    accepted: bool
+    note: str | None = None
+    integrity_violation: bool = False
+
+
+def validate_spoof_summary(summary, duration_ms: int, policy: Policy) -> SpoofCheck:
+    """Plausibility of a client anti-spoof summary. Accepted summaries feed decision rule R3."""
+    if summary is None:
+        return SpoofCheck(False, "No anti-spoof summary attached")
+    if summary.model != policy.spoof_model_id:
+        return SpoofCheck(False, f"Unrecognised model {summary.model!r} — not counted")
+    if summary.frames == 0:
+        return SpoofCheck(False, "No frames analysed")
+    max_frames = duration_ms / 1000 * policy.max_spoof_fps + 3
+    if summary.frames > max_frames:
+        return SpoofCheck(False, f"{summary.frames} frames in {duration_ms} ms exceeds the sampling rate", True)
+    if summary.min_real > summary.mean_real + 1e-6:
+        return SpoofCheck(False, "Minimum frame score exceeds the mean", True)
+    if summary.attack_ratio > 0 and summary.min_real >= 0.5:
+        return SpoofCheck(False, "Attack frames reported but no frame scored below 0.5", True)
+    return SpoofCheck(True)

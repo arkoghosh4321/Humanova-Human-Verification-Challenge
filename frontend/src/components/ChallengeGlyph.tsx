@@ -45,6 +45,23 @@ export function ChallengeGlyph({ type }: { type: ChallengeType | 'look_updown' |
             animate={{ d: ['M32 49 Q40 49 48 49', 'M31 47 Q40 56 49 47', 'M32 49 Q40 49 48 49'] }} transition={loop} />
         </>
       )}
+      {type === 'speak_digits' && (
+        <>
+          <ellipse cx="34" cy="40" rx="16" ry="21" fill="none" stroke={stroke} strokeWidth="1.5" />
+          <motion.ellipse cx="34" cy="49" rx="5" fill="none" stroke="var(--color-ember)" strokeWidth="1.6" animate={{ ry: [1, 4, 1.5, 3.5, 1] }} transition={{ ...loop, duration: 1.4 }} />
+          {[0, 1, 2].map((i) => (
+            <motion.path key={i} d={`M${56 + i * 6} ${34 - i * 3} q4 ${6 + i * 3} 0 ${12 + i * 6}`} fill="none" stroke={stroke} strokeWidth="1.3" strokeLinecap="round"
+              animate={{ opacity: [0.15, 1, 0.15] }} transition={{ ...loop, duration: 1.4, delay: i * 0.15 }} />
+          ))}
+        </>
+      )}
+      {type === 'spoof_scan' && (
+        <>
+          <rect x="18" y="14" width="44" height="52" rx="6" fill="none" stroke={stroke} strokeWidth="1.5" strokeDasharray="4 3" />
+          <ellipse cx="40" cy="40" rx="13" ry="17" fill="none" stroke={stroke} strokeWidth="1.2" />
+          <motion.line x1="16" x2="64" stroke="var(--color-ember)" strokeWidth="1.8" animate={{ y1: [16, 64, 16], y2: [16, 64, 16] }} transition={{ ...loop, duration: 2.2 }} />
+        </>
+      )}
       {type === 'follow_dot' && (
         <>
           <line x1="10" y1="62" x2="70" y2="62" stroke="var(--color-line-strong)" strokeDasharray="2 3" />

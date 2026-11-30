@@ -1,6 +1,6 @@
 import type { FaceLandmarker } from '@mediapipe/tasks-vision'
 import { BlinkDetector, eyeAspectRatio } from './eyeAnalysis'
-import { blinkScore, gaze, smileScore, toBlendshapeMap } from './expressionAnalysis'
+import { blinkScore, gaze, mouthOpen, smileScore, toBlendshapeMap } from './expressionAnalysis'
 import { boundingBox } from './geometry'
 import { estimateHeadPose, PoseSmoother } from './headPose'
 import { drawOverlay, type OverlayOptions } from './overlay'
@@ -110,6 +110,7 @@ export class VisionEngine {
       blinked: false,
       blinkCount: this.blink.count,
       smile: null,
+      mouthOpen: null,
       gaze: null,
       bbox,
       quality: assessQuality(faceCount, bbox, this.brightness),
@@ -128,6 +129,7 @@ export class VisionEngine {
         blinked: blinkState.blinked,
         blinkCount: this.blink.count,
         smile: smileScore(shapes),
+        mouthOpen: mouthOpen(shapes),
         gaze: gaze(shapes),
       }
     } else {

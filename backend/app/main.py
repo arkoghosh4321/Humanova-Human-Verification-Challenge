@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import challenges, events, sessions, verification
+from app.api import challenges, events, monitoring, sessions, verification
 from app.config import get_settings
 from app.database.connection import init_db
 
@@ -30,6 +30,7 @@ api.include_router(sessions.router)
 api.include_router(challenges.router)
 api.include_router(events.router)
 api.include_router(verification.router)
+api.include_router(monitoring.router)
 
 
 @api.get("/health", tags=["health"])

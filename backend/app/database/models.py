@@ -44,6 +44,7 @@ class VerificationSession(Base):
     challenges: Mapped[list["Challenge"]] = relationship(back_populates="session", order_by="Challenge.sequence_number")
     audit_events: Mapped[list["AuditEvent"]] = relationship(back_populates="session", order_by="AuditEvent.created_at")
     result: Mapped["VerificationResult | None"] = relationship(back_populates="session", uselist=False)
+    monitoring: Mapped["MonitoringSession | None"] = relationship(back_populates="session", uselist=False)
 
 
 class Challenge(Base):
@@ -81,6 +82,8 @@ class ChallengeResult(Base):
     margin: Mapped[float | None] = mapped_column(Float, nullable=True)
     marginal: Mapped[bool] = mapped_column(Boolean, default=False)
     evidence: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Anti-spoof summary for the frames sampled during this challenge (accepted ones only).
+    spoof_summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     challenge: Mapped[Challenge] = relationship(back_populates="result")
@@ -100,6 +103,25 @@ class VerificationResult(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     session: Mapped[VerificationSession] = relationship(back_populates="result")
+
+
+class MonitoringSession(Base):
+    """Continuous monitoring that follows a PASS_CHECKS verification (exam / interview)."""
+
+    __tablename__ = "monitoring_sessions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    session_id: Mapped[str] = mapped_column(ForeignKey("verification_sessions.id"), unique=True)
+    # active → ended
+    state: Mapped[str] = mapped_column(String(12), default="active")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Per-type counts of client-reported behaviours, and the server's assessment of them.
+    counts: Mapped[dict] = mapped_column(JSON, default=dict)
+    points: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(12), default="CLEAN")
+    flagged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    session: Mapped[VerificationSession] = relationship(back_populates="monitoring")
 
 
 class AuditEvent(Base):

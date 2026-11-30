@@ -1,10 +1,13 @@
 import { NetworkError } from '../services/api'
 import { useVerification } from '../store/verificationStore'
 import type { FrameAnalysis } from '../vision/types'
+import type { SpoofMonitor } from '../vision/spoofInference'
 import type { VisionEngine } from '../vision/visionEngine'
 import { CHALLENGE_META, type ChallengeResult, type ChallengeSpec, type Directive } from './challengeTypes'
 import { createValidator, dotPosition, type ChallengeValidator } from './challengeValidator'
-import { connectPlanner, LocalPlanner, type Planner } from './planner'
+import type { AudioMonitor } from '../audio/audioMonitor'
+import type { SessionClient } from '../services/sessionService'
+import { connectPlanner, LocalPlanner, ServerPlanner, type Planner } from './planner'
 
 const COUNTDOWN_MS = 2400
 const REVIEW_MS = 1100
@@ -26,10 +29,20 @@ export class ChallengeRunner {
   private qualityN = 0
   private lastPatch = 0
   private generation = 0
+  private activeStartT = 0
   private readonly engine: VisionEngine
+  private readonly spoof: SpoofMonitor | null
+  private readonly audio: AudioMonitor | null
 
-  constructor(engine: VisionEngine) {
+  constructor(engine: VisionEngine, spoof: SpoofMonitor | null, audio: AudioMonitor | null = null) {
     this.engine = engine
+    this.spoof = spoof
+    this.audio = audio
+  }
+
+  /** The server session client, for continuous monitoring after a PASS_CHECKS decision. */
+  get serverClient(): SessionClient | null {
+    return this.planner instanceof ServerPlanner ? this.planner.client : null
   }
 
   private get store() {
@@ -45,6 +58,7 @@ export class ChallengeRunner {
     this.cancel()
     const gen = ++this.generation
     this.store.resetRun()
+    this.store.resetProctor()
     this.store.patchRun({ phase: 'thinking' })
     this.store.log('info', 'session', 'Opening verification session')
 
@@ -91,7 +105,11 @@ export class ChallengeRunner {
       const { status, source } = d.decision
       this.store.patchRun({ phase: 'complete', decision: d.decision, progress: 0 })
       this.store.log(status === 'PASS_CHECKS' ? 'pass' : status === 'ESCALATE' ? 'fail' : 'warn', 'policy', `${source === 'server' ? 'Policy engine' : 'Local rules'} → ${status}`)
+      const planner = this.planner
       this.cancel()
+      planner?.fetchReport?.()
+        .then((report) => this.store.patchRun({ report }))
+        .catch(() => this.store.log('warn', 'session', 'Could not fetch the session report'))
       return
     }
     const run = this.store.run
@@ -108,7 +126,7 @@ export class ChallengeRunner {
     this.store.log('fail', 'session', `Session error: ${msg}`)
     this.store.patchRun({
       phase: 'complete',
-      decision: { status: 'INCONCLUSIVE', explanation: `The session could not continue: ${msg}`, rules: [], riskScore: null, satisfied: [], missing: [], source: 'local' },
+      decision: { status: 'INCONCLUSIVE', explanation: `The session could not continue: ${msg}`, rules: [], riskScore: null, satisfied: [], missing: [], spoof: null, source: 'local' },
     })
     this.cancel()
   }
@@ -142,6 +160,7 @@ export class ChallengeRunner {
     const r = results.find((x) => x.id === id)
     if (!r) return
     const title = CHALLENGE_META[r.type].title
+    if (r.spoof && !server.spoofAccepted) this.store.log('warn', 'policy', `Server did not count anti-spoof frames: ${server.spoofNote}`)
     if (server.integrityViolation) this.store.log('fail', 'policy', `Server rejected ${title} evidence: ${server.reason}`)
     else if (server.passed !== r.passed) this.store.log('warn', 'policy', `Server overruled client on ${title}: ${server.passed ? 'satisfied' : server.reason}`)
     else if (server.marginal) this.store.log('agent', 'policy', `Server confirmed ${title}, but only marginally`)
@@ -164,8 +183,13 @@ export class ChallengeRunner {
     }
     const spec = this.current()
     if (!spec) return
-    this.validator = createValidator(spec)
+    const startT = f.timestamp
+    this.validator = createValidator(spec, {
+      spoofFrames: this.spoof ? () => this.spoof!.countSince(startT) : undefined,
+      audio: this.audio ? () => this.audio!.latest : undefined,
+    })
     this.activeElapsed = 0
+    this.activeStartT = startT
     this.lastT = f.timestamp
     this.qualitySum = 0
     this.qualityN = 0
@@ -220,8 +244,14 @@ export class ChallengeRunner {
       qualityScore: this.qualityN ? this.qualitySum / this.qualityN : 0,
       failureReason: outcome.failureReason,
       evidence: outcome.evidence,
+      spoof: this.spoof?.summary(this.activeStartT, now) ?? undefined,
     }
     const title = CHALLENGE_META[spec.type].title
+    if (result.spoof) {
+      this.store.log('info', 'vision', `Anti-spoof · ${result.spoof.frames} frames · mean P(real) ${result.spoof.meanReal.toFixed(2)} · ${Math.round(result.spoof.attackRatio * 100)}% flagged`)
+    } else if (this.spoof) {
+      this.store.log('warn', 'vision', 'Anti-spoof · no frames scored during this challenge')
+    }
     this.store.log(result.passed ? 'pass' : 'fail', 'challenge', result.passed
       ? `${title} measured in ${(result.durationMs / 1000).toFixed(1)}s — sending evidence summary`
       : `${title} not met locally · ${result.failureReason}`)

@@ -7,3 +7,7 @@ __pycache__/
 *.pyc
 .venv/
 .code-review-graph/
+
+ml/data/
+ml/evaluation/results*.json
+backend/humanguard.db

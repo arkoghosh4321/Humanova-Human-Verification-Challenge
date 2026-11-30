@@ -51,6 +51,8 @@ export interface FrameAnalysis {
   blinked: boolean
   blinkCount: number
   smile: number | null
+  /** jawOpen blendshape, 0–1. */
+  mouthOpen: number | null
   /** Horizontal / vertical gaze from eye-look blendshapes, roughly −1…1. */
   gaze: { x: number; y: number } | null
   bbox: BoundingBox | null

@@ -30,7 +30,7 @@ def require_session(
 
     limiter.check(f"session:{session_id}", get_settings().session_requests_per_minute)
 
-    if session.status in ("created", "active") and as_utc(session.expires_at) < utcnow():
+    if session.status in ("created", "active", "monitoring") and as_utc(session.expires_at) < utcnow():
         session.status = "expired"
         db.commit()
     return session

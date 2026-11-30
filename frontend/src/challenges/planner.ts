@@ -1,5 +1,5 @@
 import { ApiError } from '../services/api'
-import { SessionClient, type ClientEventType } from '../services/sessionService'
+import { SessionClient, type ClientEventType, type SessionReport } from '../services/sessionService'
 import { CATEGORY_POOL, CHALLENGE_META, type ChallengeCategory, type ChallengeResult, type ChallengeSpec, type ChallengeType, type Decision, type DecisionRule, type Directive, type ServerVerdict } from './challengeTypes'
 import { followDuration } from './challengeValidator'
 import { pick, randomFloat, randomId } from './random'
@@ -11,12 +11,14 @@ export interface Planner {
   begin(): Promise<Directive>
   submit(spec: ChallengeSpec, result: ChallengeResult): Promise<{ verdict?: ServerVerdict; directive: Directive }>
   report(event: ClientEventType, meta?: Record<string, string | number | boolean>): void
+  /** Full server-side report; only available for server sessions. */
+  fetchReport?(): Promise<SessionReport>
 }
 
 // ── Server: LangGraph agent + deterministic policy engine ───────────────
 export class ServerPlanner implements Planner {
   readonly mode = 'server' as const
-  private readonly client: SessionClient
+  readonly client: SessionClient
 
   private constructor(client: SessionClient) {
     this.client = client
@@ -48,10 +50,14 @@ export class ServerPlanner implements Planner {
   report(event: ClientEventType, meta?: Record<string, string | number | boolean>) {
     this.client.report(event, meta)
   }
+
+  fetchReport() {
+    return this.client.fetchReport()
+  }
 }
 
 // ── Local: offline fallback with the same shape of rules ────────────────
-const REQUIRED: ChallengeCategory[] = ['head', 'eyes', 'tracking']
+const REQUIRED: ChallengeCategory[] = ['head', 'eyes', 'tracking', 'voice']
 const MAX_RETRIES = 2
 
 export function makeSpec(type: ChallengeType, extra: Partial<ChallengeSpec> = {}): ChallengeSpec {
@@ -61,6 +67,10 @@ export function makeSpec(type: ChallengeType, extra: Partial<ChallengeSpec> = {}
     const amp = () => 0.6 + 0.4 * randomFloat()
     const params = { waypoints: [0, s * amp(), -s * amp(), s * amp()], segmentMs: 1300 }
     return { id: randomId('c_'), type, category, params, timeoutMs: followDuration(params) + 1500, ...extra }
+  }
+  if (type === 'speak_digits') {
+    const digits = Array.from({ length: 4 }, () => Math.floor(randomFloat() * 10)).join('')
+    return { id: randomId('c_'), type, category, digits, timeoutMs: 10000, ...extra }
   }
   return { id: randomId('c_'), type, category, timeoutMs: 8000, ...extra }
 }
@@ -115,13 +125,28 @@ export class LocalPlanner implements Planner {
   private decide(missing: ChallengeCategory[]): Decision {
     const failed = this.results.filter((r) => !effectivePass(r))
     const meanQ = failed.reduce((s, r) => s + r.qualityScore, 0) / Math.max(1, failed.length)
-    const status: Decision['status'] = !missing.length ? 'PASS_CHECKS' : meanQ < 0.5 ? 'INCONCLUSIVE' : 'ESCALATE'
+
+    // Same aggregation as the server: frame-weighted mean P(real).
+    const sums = this.results.reduce((a, r) => (r.spoof ? { f: a.f + r.spoof.frames, real: a.real + r.spoof.meanReal * r.spoof.frames, atk: a.atk + r.spoof.attackRatio * r.spoof.frames, min: Math.min(a.min, r.spoof.minReal) } : a), { f: 0, real: 0, atk: 0, min: 1 })
+    const spoof = sums.f ? { frames: sums.f, attackScore: 1 - sums.real / sums.f, attackFrameRatio: sums.atk / sums.f, minReal: sums.min } : null
+
+    let status: Decision['status'] = !missing.length ? 'PASS_CHECKS' : meanQ < 0.5 ? 'INCONCLUSIVE' : 'ESCALATE'
+    // Advisory mode, matching the server policy: the model alone never escalates.
+    let r3: DecisionRule
+    if (!spoof || spoof.frames < 12) {
+      r3 = { rule: 'R3', title: 'Anti-spoofing', outcome: 'warn', detail: `Only ${spoof?.frames ?? 0} frames analysed (advisory)` }
+    } else if (spoof.attackScore >= 0.5) {
+      r3 = { rule: 'R3', title: 'Anti-spoofing', outcome: 'fail', detail: `Possible attack: score ${spoof.attackScore.toFixed(2)} over ${spoof.frames} frames — human review advised (advisory)` }
+      if (status === 'PASS_CHECKS') status = 'INCONCLUSIVE'
+    } else {
+      r3 = { rule: 'R3', title: 'Anti-spoofing', outcome: 'pass', detail: `Attack score ${spoof.attackScore.toFixed(2)} over ${spoof.frames} frames` }
+    }
     const rules: DecisionRule[] = [
+      { rule: 'R1', title: 'Input validity', outcome: 'skip', detail: 'Server unavailable — evidence integrity not verified' },
       missing.length
         ? { rule: 'R2', title: 'Mandatory challenges', outcome: 'fail', detail: `Unsatisfied: ${missing.join(', ')}` }
         : { rule: 'R2', title: 'Mandatory challenges', outcome: 'pass', detail: 'All required categories satisfied' },
-      { rule: 'R1', title: 'Input validity', outcome: 'skip', detail: 'Server unavailable — evidence integrity not verified' },
-      { rule: 'R3', title: 'Anti-spoofing', outcome: 'skip', detail: 'No anti-spoofing model deployed yet' },
+      r3,
     ]
     return {
       status,
@@ -129,6 +154,7 @@ export class LocalPlanner implements Planner {
       riskScore: null,
       satisfied: REQUIRED.filter((c) => !missing.includes(c)),
       missing,
+      spoof,
       source: 'local',
       explanation: 'Offline provisional result from client-side rules. It has not been validated by the server and must not be relied on.',
     }

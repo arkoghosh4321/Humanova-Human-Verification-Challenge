@@ -29,6 +29,7 @@ export function Nav() {
           <a href="/#architecture" className="px-3 py-1.5 text-[13px] text-ink-dim transition-colors hover:text-ink">Architecture</a>
           <a href="/#limits" className="px-3 py-1.5 text-[13px] text-ink-dim transition-colors hover:text-ink">Limits</a>
           <NavLink to="/verify" className={link}>Console</NavLink>
+          <NavLink to="/report" className={link}>Report</NavLink>
         </div>
         <Link
           to="/verify"

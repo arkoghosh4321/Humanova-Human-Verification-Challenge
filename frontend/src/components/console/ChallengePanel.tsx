@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
+import { Link } from 'react-router-dom'
 import { CHALLENGE_META, type Decision, type ProvisionalStatus } from '../../challenges/challengeTypes'
 import { useVerification } from '../../store/verificationStore'
 import { ChallengeGlyph } from '../ChallengeGlyph'
@@ -45,6 +46,13 @@ function DecisionCard({ d }: { d: Decision }) {
         )}
       </div>
       <p className="border-b border-line p-4 text-[13.5px] leading-relaxed text-ink-dim">{d.explanation}</p>
+      {d.spoof && (
+        <div className="grid grid-cols-3 gap-3 border-b border-line px-4 py-3 font-mono text-[11px]">
+          <span className="text-ink-mute">anti-spoof frames <span className="text-ink-dim">{d.spoof.frames}</span></span>
+          <span className="text-ink-mute">attack score <span className={d.spoof.attackScore >= 0.5 ? 'text-fail' : 'text-ink-dim'}>{d.spoof.attackScore.toFixed(2)}</span></span>
+          <span className="text-ink-mute">frames flagged <span className="text-ink-dim">{Math.round(d.spoof.attackFrameRatio * 100)}%</span></span>
+        </div>
+      )}
       {d.rules.length > 0 && (
         <ul className="divide-y divide-line">
           {d.rules.map((r, i) => (
@@ -61,10 +69,12 @@ function DecisionCard({ d }: { d: Decision }) {
   )
 }
 
-export function ChallengePanel({ onRun, canRun }: { onRun: () => void; canRun: boolean }) {
+export function ChallengePanel({ onRun, canRun, onStartMonitoring }: { onRun: () => void; canRun: boolean; onStartMonitoring?: () => void }) {
   const run = useVerification((s) => s.run)
   const faceOk = useVerification((s) => s.frame?.faceCount === 1)
-  const busy = run.phase !== 'idle' && run.phase !== 'complete'
+  const proctorPhase = useVerification((s) => s.proctor.phase)
+  const monitoring = proctorPhase === 'calibrating' || proctorPhase === 'running'
+  const busy = (run.phase !== 'idle' && run.phase !== 'complete') || monitoring
 
   return (
     <Panel title="Challenge sequence" aside={run.sessionId ? `${run.mode} · ${run.sessionId.slice(0, 13)}` : 'not started'}>
@@ -110,6 +120,24 @@ export function ChallengePanel({ onRun, canRun }: { onRun: () => void; canRun: b
             </ol>
           )}
           {run.phase === 'complete' && run.decision && <DecisionCard d={run.decision} />}
+          {run.phase === 'complete' && run.decision?.status === 'PASS_CHECKS' && proctorPhase === 'idle' && onStartMonitoring && (
+            <motion.button
+              initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4, duration: 0.5, ease }}
+              onClick={onStartMonitoring}
+              className="group mt-4 flex w-full items-center justify-between rounded-lg border border-pass/40 bg-pass/5 px-4 py-3 text-left transition-colors hover:bg-pass/10"
+            >
+              <span>
+                <span className="block text-[15px] text-pass">Start exam monitoring</span>
+                <span className="block text-[12.5px] text-ink-mute">Keeps watching eyes, head, presence and voices for the rest of the session</span>
+              </span>
+              <span className="text-pass transition-transform group-hover:translate-x-1">→</span>
+            </motion.button>
+          )}
+          {run.phase === 'complete' && run.report && (
+            <Link to="/report" className="group mt-3 inline-flex items-center gap-2 font-mono text-[12px] text-ink-dim transition-colors hover:text-ember">
+              Open full session report <span className="transition-transform group-hover:translate-x-0.5">→</span>
+            </Link>
+          )}
         </div>
 
         <button
@@ -117,7 +145,7 @@ export function ChallengePanel({ onRun, canRun }: { onRun: () => void; canRun: b
           disabled={!canRun || busy || !faceOk}
           className="group relative inline-flex shrink-0 items-center justify-center gap-2 overflow-hidden rounded-full bg-ember px-6 py-3 text-[14px] font-medium text-field transition-all hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-raised disabled:text-ink-mute"
         >
-          {busy ? (run.phase === 'thinking' ? 'Agent thinking…' : 'Running…') : run.phase === 'complete' ? 'New session' : 'Begin verification'}
+          {monitoring ? 'Monitoring…' : busy ? (run.phase === 'thinking' ? 'Agent thinking…' : 'Running…') : run.phase === 'complete' ? 'New session' : 'Begin verification'}
           {!busy && <span className="transition-transform group-hover:translate-x-0.5">→</span>}
         </button>
       </div>

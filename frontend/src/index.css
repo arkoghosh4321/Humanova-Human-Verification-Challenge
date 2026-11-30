@@ -86,6 +86,24 @@
   .tabular { font-variant-numeric: tabular-nums; }
 }
 
+/* Printable report: plain black-on-white, no chrome, no grain. */
+@media print {
+  :root {
+    --color-field: #fff;
+    --color-panel: #fff;
+    --color-raised: #fff;
+    --color-ink: #111;
+    --color-ink-dim: #333;
+    --color-ink-mute: #666;
+    --color-line: #ddd;
+    --color-line-strong: #bbb;
+  }
+  html { color-scheme: light; }
+  .no-print, .grain::after { display: none !important; }
+  .report * { opacity: 1 !important; transform: none !important; }
+  .report li { break-inside: avoid; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.001ms !important;

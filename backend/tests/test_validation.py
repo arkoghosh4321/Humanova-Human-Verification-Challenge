@@ -41,3 +41,35 @@ def test_follow_dot_low_correlation_fails():
 
 def test_missing_metrics_are_violation():
     assert validate_evidence("smile", {}, {}, 1000, P).integrity_violation
+
+
+# ── Anti-spoof summaries ───────────────────────────────────────
+from app.schemas.challenge import SpoofSummaryIn  # noqa: E402
+from app.security.validation import validate_spoof_summary  # noqa: E402
+
+
+def summary(**kw):
+    base = {"model": P.spoof_model_id, "frames": 8, "mean_real": 0.9, "min_real": 0.7, "attack_ratio": 0.0, "median_logit_diff": 2.5}
+    return SpoofSummaryIn(**{**base, **kw})
+
+
+def test_valid_spoof_summary_accepted():
+    assert validate_spoof_summary(summary(), 2000, P).accepted
+
+
+def test_unknown_model_not_counted_but_not_violation():
+    c = validate_spoof_summary(summary(model="other"), 2000, P)
+    assert not c.accepted and not c.integrity_violation
+
+
+def test_too_many_frames_is_violation():
+    assert validate_spoof_summary(summary(frames=500), 2000, P).integrity_violation
+
+
+def test_inconsistent_min_mean_is_violation():
+    assert validate_spoof_summary(summary(min_real=0.95, mean_real=0.5), 2000, P).integrity_violation
+
+
+def test_spoof_scan_requires_full_duration():
+    assert validate_evidence("spoof_scan", {"duration_ms": 3000}, {}, 3000, P).passed
+    assert validate_evidence("spoof_scan", {"duration_ms": 3000}, {}, 500, P).integrity_violation

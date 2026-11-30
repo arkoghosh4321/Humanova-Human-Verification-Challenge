@@ -70,10 +70,40 @@ def analyze_face(results: list[dict]) -> dict:
 
 
 # ── analyze_spoof ─────────────────────────────────────────────
-def analyze_spoof(policy: Policy) -> dict:
+def aggregate_spoof(session: VerificationSession) -> dict | None:
+    """Frame-weighted combination of every accepted per-challenge anti-spoof summary."""
+    rows = [c.result.spoof_summary for c in session.challenges if c.result and c.result.spoof_summary]
+    frames = sum(r["frames"] for r in rows)
+    if not frames:
+        return None
+    mean_real = sum(r["mean_real"] * r["frames"] for r in rows) / frames
+    return {
+        "model": rows[0]["model"],
+        "frames": frames,
+        "attack_score": round(1 - mean_real, 4),
+        "attack_frame_ratio": round(sum(r["attack_ratio"] * r["frames"] for r in rows) / frames, 4),
+        "min_real": round(min(r["min_real"] for r in rows), 4),
+        "challenges_sampled": len(rows),
+    }
+
+
+def analyze_spoof(session: VerificationSession, policy: Policy) -> dict:
+    """Assess the anti-spoof evidence gathered so far and whether more is needed."""
     if not policy.spoof_model_available:
-        return {"available": False, "reason": "No anti-spoofing model deployed (Milestone 4)"}
-    return {"available": True, "status": "pending_client_inference"}
+        return {"available": False, "state": "unavailable", "reason": "No anti-spoofing model deployed"}
+    agg = aggregate_spoof(session)
+    scans = sum(1 for c in session.challenges if c.challenge_type == "spoof_scan")
+    base = {"available": True, "scans_used": scans, "summary": agg}
+    if agg is None or agg["frames"] < policy.min_spoof_frames:
+        return {**base, "state": "insufficient", "frames": agg["frames"] if agg else 0}
+    s = agg["attack_score"]
+    if s >= policy.spoof_strong_attack:
+        return {**base, "state": "strong_attack", "frames": agg["frames"]}
+    if s >= policy.spoof_attack_threshold:
+        return {**base, "state": "attack", "frames": agg["frames"]}
+    if s >= policy.spoof_uncertain_low:
+        return {**base, "state": "uncertain", "frames": agg["frames"]}
+    return {**base, "state": "clear", "frames": agg["frames"]}
 
 
 # ── generate_challenge ────────────────────────────────────────
@@ -93,6 +123,13 @@ def generate_challenge(
     params: dict = {"purpose": purpose, "timeout_ms": DEFAULT_TIMEOUT_MS}
     if guidance:
         params["guidance"] = guidance
+    if ctype == "speak_digits":
+        params["digits"] = "".join(secrets.choice("0123456789") for _ in range(policy.speak_digits_count))
+        params["timeout_ms"] = policy.speak_digits_timeout_ms
+    if ctype == "spoof_scan":
+        params["duration_ms"] = policy.spoof_scan_ms
+        # The client keeps scanning until it has enough frames; allow up to 3× the nominal time.
+        params["timeout_ms"] = policy.spoof_scan_ms * 3
     if ctype == "follow_dot":
         # Server-generated random path: the client cannot know it in advance.
         side = secrets.choice((-1, 1))
@@ -151,7 +188,7 @@ def build_decision_input(session: VerificationSession, history: dict, policy: Po
         integrity_events=sum(counts.get(t, 0) for t in INTEGRITY_EVENT_TYPES),
         multi_face_events=counts.get("multiple_faces", 0),
         claim_mismatches=mismatches,
-        spoof_output=None,
+        spoof_output=aggregate_spoof(session),
     )
 
 
@@ -168,6 +205,7 @@ def record_decision(db: Session, session: VerificationSession, inp: DecisionInpu
         "face_quality_score": quality_score(inp),
         "satisfied": decision.satisfied,
         "missing": decision.missing,
+        "spoof": inp.spoof_output,
         "rules": [{"rule": r.rule, "title": r.title, "outcome": r.outcome, "detail": r.detail} for r in decision.rules],
         "explanation": explanation,
         "policy_version": policy.version,

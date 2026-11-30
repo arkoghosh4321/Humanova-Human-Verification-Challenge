@@ -1,11 +1,11 @@
 import operator
 from typing import Annotated, Any, Literal, TypedDict
 
-Action = Literal["issue_challenge", "decide", "hold"]
+Action = Literal["issue_challenge", "request_spoof_analysis", "decide", "hold"]
 
 # The complete, closed set of things the agent may do. A future LLM planner
 # selects from this list only; anything else is rejected by the plan node.
-PERMITTED_ACTIONS: tuple[Action, ...] = ("issue_challenge", "decide", "hold")
+PERMITTED_ACTIONS: tuple[Action, ...] = ("issue_challenge", "request_spoof_analysis", "decide", "hold")
 
 
 class ResultView(TypedDict):
@@ -36,7 +36,7 @@ class Assessment(TypedDict):
 class Plan(TypedDict, total=False):
     action: Action
     category: str
-    purpose: Literal["required", "retry", "confirmation"]
+    purpose: Literal["required", "retry", "confirmation", "analysis"]
     exclude_types: list[str]
     guidance: str
     rationale: str

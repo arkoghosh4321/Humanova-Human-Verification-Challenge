@@ -26,6 +26,7 @@ class DecisionOut(BaseModel):
     face_quality_score: float
     satisfied: list[str]
     missing: list[str]
+    spoof: dict | None = None
     rules: list[RuleOut]
     explanation: str
     policy_version: str
@@ -51,6 +52,7 @@ class ChallengeReport(BaseModel):
     quality_score: float | None
     failure_reason: str | None
     evidence: dict | None
+    spoof: dict | None = None
 
 
 class VerificationReport(BaseModel):
@@ -61,6 +63,7 @@ class VerificationReport(BaseModel):
     decision: DecisionOut | None
     challenges: list[ChallengeReport]
     event_counts: dict[str, int]
+    monitoring: dict | None = None
 
 
 __all__ = ["AgentStepOut", "ChallengeOut", "DecisionOut", "EvidenceAck", "RuleOut", "TraceStep", "VerificationReport"]

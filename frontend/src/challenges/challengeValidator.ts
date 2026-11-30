@@ -1,3 +1,4 @@
+import type { AudioFrame } from '../audio/audioMonitor'
 import type { FrameAnalysis } from '../vision/types'
 import type { ChallengeSpec, FollowDotParams } from './challengeTypes'
 
@@ -208,7 +209,86 @@ class FollowDotValidator implements ChallengeValidator {
   }
 }
 
-export function createValidator(spec: ChallengeSpec): ChallengeValidator {
+// ── Texture scan (anti-spoof frame collection) ─────────────────
+/**
+ * No liveness test: holds the user still so the anti-spoof model can sample frames.
+ * Runs for at least `durationMs` AND until `targetFrames` have been scored — field
+ * testing showed slow devices scoring as little as one frame in a fixed 3 s window.
+ * The runner's timeout (from the server) still bounds it.
+ */
+class SpoofScanValidator implements ChallengeValidator {
+  static readonly TARGET_FRAMES = 8
+  private readonly duration: number
+  private readonly frames: () => number
+
+  constructor(durationMs: number, frames: () => number) {
+    this.duration = durationMs
+    this.frames = frames
+  }
+  update(_f: FrameAnalysis, elapsed: number): ValidatorTick {
+    const n = this.frames()
+    const progress = Math.min(elapsed / this.duration, n / SpoofScanValidator.TARGET_FRAMES)
+    return { progress: Math.min(1, progress), done: elapsed >= this.duration && n >= SpoofScanValidator.TARGET_FRAMES }
+  }
+  finalize(): ValidatorOutcome {
+    return { passed: true, evidence: {} }
+  }
+}
+
+// ── Speak digits (audio-visual liveness) ───────────────────────
+/**
+ * Passes when the microphone hears speech AND the mouth movement tracks the
+ * loudness of that speech. A friend speaking off-camera, a silent photo, or
+ * lips moving without sound all fail. The digits themselves are not transcribed
+ * (that would need cloud speech recognition); they make the timing unpredictable.
+ */
+class SpeakDigitsValidator implements ChallengeValidator {
+  static readonly TARGET_VOICED_MS = 1500
+  private voicedMs = 0
+  private lastElapsed = 0
+  private mouth: number[] = []
+  private level: number[] = []
+  private hadAudio = false
+  private readonly audio: () => AudioFrame | null
+
+  constructor(audio: () => AudioFrame | null) {
+    this.audio = audio
+  }
+
+  update(f: FrameAnalysis, elapsed: number): ValidatorTick {
+    const dt = elapsed - this.lastElapsed
+    this.lastElapsed = elapsed
+    const a = this.audio()
+    if (a) {
+      this.hadAudio = true
+      if (a.voice) this.voicedMs += dt
+      if (f.mouthOpen !== null) {
+        this.mouth.push(f.mouthOpen)
+        this.level.push(Math.max(0, a.rmsDb - a.noiseFloorDb))
+      }
+    }
+    const done = elapsed >= 2500 && this.voicedMs >= SpeakDigitsValidator.TARGET_VOICED_MS && this.mouth.length >= 20
+    return { progress: Math.min(1, this.voicedMs / SpeakDigitsValidator.TARGET_VOICED_MS), done }
+  }
+
+  finalize(): ValidatorOutcome {
+    const corr = pearson(this.mouth, this.level)
+    const evidence = { voicedMs: Math.round(this.voicedMs), avCorrelation: +corr.toFixed(3), samples: this.mouth.length }
+    if (!this.hadAudio) return { passed: false, failureReason: 'Microphone unavailable', evidence }
+    if (this.voicedMs < 800) return { passed: false, failureReason: `Not enough speech detected (${Math.round(this.voicedMs)} ms)`, evidence }
+    if (corr < 0.25) return { passed: false, failureReason: `Speech did not match lip movement (r=${corr.toFixed(2)})`, evidence }
+    return { passed: true, evidence }
+  }
+}
+
+export interface ValidatorContext {
+  /** Anti-spoof frames scored since this challenge became active. */
+  spoofFrames?: () => number
+  /** Latest microphone frame, if the microphone is live. */
+  audio?: () => AudioFrame | null
+}
+
+export function createValidator(spec: ChallengeSpec, ctx: ValidatorContext = {}): ChallengeValidator {
   switch (spec.type) {
     case 'blink_twice': return new BlinkValidator()
     case 'turn_left': return new PoseValidator('yaw', 1, 18)
@@ -217,5 +297,8 @@ export function createValidator(spec: ChallengeSpec): ChallengeValidator {
     case 'look_down': return new PoseValidator('pitch', -1, 12)
     case 'smile': return new SmileValidator()
     case 'follow_dot': return new FollowDotValidator(spec.params!)
+    // Without a spoof monitor there is nothing to wait for: report the target as reached.
+    case 'spoof_scan': return new SpoofScanValidator(spec.scanMs ?? 3000, ctx.spoofFrames ?? (() => SpoofScanValidator.TARGET_FRAMES))
+    case 'speak_digits': return new SpeakDigitsValidator(ctx.audio ?? (() => null))
   }
 }

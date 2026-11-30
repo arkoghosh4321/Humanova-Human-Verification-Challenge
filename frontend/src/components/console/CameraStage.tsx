@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useRef, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { ChallengeRunner } from '../../challenges/challengeRunner'
 import { CHALLENGE_META } from '../../challenges/challengeTypes'
 import { useVerification } from '../../store/verificationStore'
@@ -28,6 +28,7 @@ export function CameraStage({ videoRef, canvasRef, runnerRef, onStart }: Props) 
       {live && <FaceStatusChip />}
       {live && <QualityPrompt />}
       {live && <ChallengeOverlay runnerRef={runnerRef} />}
+      {live && <ProctorOverlay />}
 
       <AnimatePresence>
         {!live && (
@@ -72,7 +73,7 @@ function Poster({ error, onStart }: { error: string | null; onStart: () => void 
       </div>
       <h2 className="text-2xl font-light tracking-tight">{error ? 'Camera unavailable' : 'Sensor on standby'}</h2>
       <p className={`mt-3 text-[14px] leading-relaxed ${error ? 'text-fail' : 'text-ink-mute'}`}>
-        {error ?? 'Frames are analysed inside this tab. Nothing from the camera is uploaded or stored.'}
+        {error ?? 'Camera and microphone are analysed inside this tab. No video or audio is uploaded or stored.'}
       </p>
       <button onClick={onStart} className="group mt-8 inline-flex items-center gap-3 rounded-full bg-ink px-6 py-3 text-[14px] font-medium text-field transition-transform hover:scale-[1.03] active:scale-[0.98]">
         <span className="size-2 rounded-full bg-ember" />
@@ -142,6 +143,12 @@ function ChallengeOverlay({ runnerRef }: { runnerRef: RefObject<ChallengeRunner 
   return (
     <>
       {spec?.type === 'follow_dot' && (run.phase === 'active' || run.phase === 'paused') && <FollowDot runnerRef={runnerRef} />}
+      {spec?.type === 'spoof_scan' && run.phase === 'active' && (
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="absolute inset-x-0 h-1/3 animate-scan bg-gradient-to-b from-transparent via-ember/20 to-transparent" />
+          <div className="absolute inset-[12%] rounded-[40%] border border-dashed border-ember/50" />
+        </div>
+      )}
 
       <AnimatePresence mode="wait">
         {run.phase === 'countdown' && meta && (
@@ -153,6 +160,7 @@ function ChallengeOverlay({ runnerRef }: { runnerRef: RefObject<ChallengeRunner 
                 {spec.purpose && spec.purpose !== 'required' && <span className="text-ember"> · {spec.purpose}</span>}
               </div>
               <div className="mt-3 text-[clamp(1.4rem,3vw,2.2rem)] font-light tracking-tight">{meta.instruction}</div>
+              {spec.digits && <Digits digits={spec.digits} />}
               {spec.guidance && <div className="mt-2 text-[13px] text-warn">{spec.guidance}</div>}
               {spec.rationale && <div className="mt-2 font-mono text-[11px] text-ink-mute">agent: {spec.rationale}</div>}
               <AnimatePresence mode="popLayout">
@@ -171,6 +179,12 @@ function ChallengeOverlay({ runnerRef }: { runnerRef: RefObject<ChallengeRunner 
               <span className="tabular font-mono text-[11px] text-ink-dim">{Math.round(run.progress * 100)}%</span>
             </div>
             <div className="mt-1.5 text-lg tracking-tight">{meta.instruction}</div>
+            {spec.digits && (
+              <div className="mt-2 flex items-center justify-between">
+                <Digits digits={spec.digits} small />
+                <Listening />
+              </div>
+            )}
             <div className="mt-3 h-[3px] overflow-hidden rounded-full bg-line">
               <motion.div className="h-full bg-ember" animate={{ width: `${run.progress * 100}%` }} transition={{ type: 'spring', stiffness: 200, damping: 28 }} />
             </div>
@@ -198,6 +212,80 @@ function ChallengeOverlay({ runnerRef }: { runnerRef: RefObject<ChallengeRunner 
               className={`rounded-full border px-6 py-3 font-mono text-[13px] uppercase tracking-[0.14em] backdrop-blur ${last.passed ? 'border-pass/50 bg-pass/10 text-pass' : 'border-fail/50 bg-fail/10 text-fail'}`}>
               {last.passed ? '✓ Satisfied' : '✕ Not satisfied'}
             </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
+  )
+}
+
+function Digits({ digits, small = false }: { digits: string; small?: boolean }) {
+  return (
+    <div className={`flex justify-center gap-2 ${small ? '' : 'mt-4'}`}>
+      {digits.split('').map((d, i) => (
+        <motion.span key={i} initial={{ y: 12, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: i * 0.08, duration: 0.4, ease }}
+          className={`grid place-items-center rounded-md border border-ember/50 bg-ember-soft font-mono text-ink ${small ? 'size-9 text-xl' : 'size-14 text-3xl'}`}>
+          {d}
+        </motion.span>
+      ))}
+    </div>
+  )
+}
+
+/** Live mic level while the voice challenge listens. */
+function Listening() {
+  const audio = useVerification((s) => s.audio)
+  return (
+    <span className={`font-mono text-[11px] uppercase tracking-[0.12em] ${audio === 'live' ? 'animate-pulse text-pass' : 'text-fail'}`}>
+      {audio === 'live' ? '● listening' : 'mic unavailable'}
+    </span>
+  )
+}
+
+/** Monitoring overlays: calibration prompt and warning banners. */
+function ProctorOverlay() {
+  const phase = useVerification((s) => s.proctor.phase)
+  const warning = useVerification((s) => s.proctor.warning)
+  const status = useVerification((s) => s.proctor.status)
+  const [shown, setShown] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!warning) return
+    setShown(warning.id)
+    const t = setTimeout(() => setShown(null), warning.severity === 'major' ? 6000 : 4000)
+    return () => clearTimeout(t)
+  }, [warning])
+
+  const monitoring = phase === 'calibrating' || phase === 'running'
+  return (
+    <>
+      {monitoring && (
+        <div className="pointer-events-none absolute left-6 top-12 flex items-center gap-2 rounded-full border border-line-strong bg-field/80 px-3 py-1 font-mono text-[10.5px] uppercase tracking-[0.14em] backdrop-blur">
+          <span className={`size-1.5 animate-pulse rounded-full ${status === 'FLAGGED' ? 'bg-fail' : status === 'WARNED' ? 'bg-warn' : 'bg-pass'}`} />
+          <span className="text-ink-dim">monitoring · {status.toLowerCase()}</span>
+        </div>
+      )}
+      <AnimatePresence>
+        {phase === 'calibrating' && (
+          <motion.div key="calib" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="pointer-events-none absolute inset-x-0 bottom-6 flex justify-center">
+            <div className="rounded-xl border border-ember/40 bg-field/85 px-5 py-3 text-center backdrop-blur">
+              <div className="text-[15px]">Look at the screen as you normally will during the exam</div>
+              <div className="mt-0.5 font-mono text-[11px] text-ink-mute">calibrating your position…</div>
+            </div>
+          </motion.div>
+        )}
+        {warning && shown === warning.id && (
+          <motion.div key={warning.id} initial={{ y: -40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -20, opacity: 0 }} transition={{ duration: 0.4, ease }}
+            className="pointer-events-none absolute inset-x-4 top-14 flex justify-center">
+            <div className={`flex max-w-xl items-start gap-3 rounded-xl border px-5 py-3 shadow-2xl backdrop-blur-md ${
+              warning.flagged || warning.severity === 'major' ? 'border-fail/60 bg-[#2a0d12]/90 text-fail' : 'border-warn/60 bg-[#2a2008]/90 text-warn'}`}>
+              <span className="mt-0.5 text-lg leading-none">{warning.flagged ? '⛔' : '⚠'}</span>
+              <div>
+                <div className="font-mono text-[10.5px] uppercase tracking-[0.14em] opacity-80">{warning.flagged ? 'flagged for review' : warning.severity === 'major' ? 'serious warning' : 'warning'}</div>
+                <div className="mt-0.5 text-[15px] text-ink">{warning.message}</div>
+              </div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

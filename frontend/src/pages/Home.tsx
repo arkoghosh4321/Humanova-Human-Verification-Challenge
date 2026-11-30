@@ -320,6 +320,7 @@ const LIMITS = [
   ['Not deepfake-proof', 'No such claim is made until the system has been evaluated against appropriate deepfake and injection attacks.'],
   ['Not a trusted client', 'Browser-side results can be falsified by a modified client. Server-side integrity checks are mandatory, not optional.'],
   ['Not an LLM verdict', 'Any language model only chooses among predefined actions and writes explanations. It cannot mark a session as passed.'],
+  ['Anti-spoofing is advisory', 'In our pilot the model scored most genuine webcam faces as suspicious (domain shift from its training data), so it can flag a session for human review but cannot reject one on its own until calibrated.'],
 ] as const
 
 function Limits() {
@@ -354,12 +355,12 @@ const MILESTONES = [
   { n: 'M1', t: 'Computer-vision prototype', d: 'Webcam, landmarks, face count, head pose, blink analysis', s: 'live' },
   { n: 'M2', t: 'Verification engine', d: 'Challenge generator, validators, FastAPI sessions', s: 'live' },
   { n: 'M3', t: 'Agentic intelligence', d: 'LangGraph state, tools, adaptive selection, decision engine', s: 'live' },
-  { n: 'M4', t: 'Anti-spoofing & polish', d: 'ONNX model, attack experiments, APCER / BPCER, deploy', s: 'next' },
+  { n: 'M4', t: 'Anti-spoofing & polish', d: 'On-device ONNX model and report are running; attack experiments and calibration pending', s: 'partial' },
 ] as const
 
 function Roadmap() {
   const badge = { live: 'text-pass border-pass/40', partial: 'text-warn border-warn/40', next: 'text-ember border-ember/40', planned: 'text-ink-mute border-line-strong' }
-  const label = { live: 'Running', partial: 'Client side running', next: 'Next', planned: 'Planned' }
+  const label = { live: 'Running', partial: 'In progress', next: 'Next', planned: 'Planned' }
   return (
     <section className="relative border-t border-line bg-panel">
       <div className="mx-auto max-w-[1400px] px-5 py-32 md:px-10">

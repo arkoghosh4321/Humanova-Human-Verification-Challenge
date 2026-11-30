@@ -3,8 +3,9 @@ import { useRef } from 'react'
 import { AgentActivity } from '../components/console/AgentActivity'
 import { CameraStage } from '../components/console/CameraStage'
 import { ChallengePanel } from '../components/console/ChallengePanel'
+import { ProctorPanel } from '../components/console/ProctorPanel'
 import { EventLog } from '../components/console/EventLog'
-import { EyesPanel, PosePanel, PresencePanel, QualityPanel } from '../components/console/Telemetry'
+import { EyesPanel, PosePanel, PresencePanel, QualityPanel, SpoofPanel } from '../components/console/Telemetry'
 import { Dot, ease } from '../components/ui'
 import { useVisionSession } from '../hooks/useVisionSession'
 import { useVerification } from '../store/verificationStore'
@@ -47,8 +48,9 @@ function SessionBar({ onStop }: { onStop: () => void }) {
 export default function Verification() {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const { start, stop, runnerRef } = useVisionSession(videoRef, canvasRef)
+  const { start, stop, startMonitoring, stopMonitoring, runnerRef } = useVisionSession(videoRef, canvasRef)
   const live = useVerification((s) => s.camera === 'live')
+  const proctorPhase = useVerification((s) => s.proctor.phase)
 
   const stagger = (i: number) => ({ initial: { opacity: 0, y: 18 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.8, ease, delay: 0.1 + i * 0.07 } })
 
@@ -61,14 +63,20 @@ export default function Verification() {
           <motion.div {...stagger(1)}>
             <CameraStage videoRef={videoRef} canvasRef={canvasRef} runnerRef={runnerRef} onStart={start} />
           </motion.div>
+          {proctorPhase !== 'idle' && (
+            <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease }}>
+              <ProctorPanel onEnd={() => void stopMonitoring()} />
+            </motion.div>
+          )}
           <motion.div {...stagger(2)}>
-            <ChallengePanel canRun={live} onRun={() => void runnerRef.current?.start()} />
+            <ChallengePanel canRun={live} onRun={() => void runnerRef.current?.start()} onStartMonitoring={() => void startMonitoring()} />
           </motion.div>
         </div>
 
         <div className="flex flex-col gap-4">
           <motion.div {...stagger(2)}><PresencePanel /></motion.div>
           <motion.div {...stagger(3)}><PosePanel /></motion.div>
+          <motion.div {...stagger(3)}><SpoofPanel /></motion.div>
           <motion.div {...stagger(4)}><EyesPanel /></motion.div>
           <motion.div {...stagger(5)}><QualityPanel /></motion.div>
         </div>

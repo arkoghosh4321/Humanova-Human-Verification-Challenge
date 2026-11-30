@@ -19,6 +19,8 @@ from app.engine.policy_engine import Policy
 TITLES = {
     "blink_twice": "Blink twice", "turn_left": "Turn left", "turn_right": "Turn right",
     "look_up": "Look up", "look_down": "Look down", "smile": "Smile", "follow_dot": "Follow target",
+    "spoof_scan": "Texture scan",
+    "speak_digits": "Speak digits",
 }
 
 
@@ -84,9 +86,9 @@ def analyze(state: AgentState, config: RunnableConfig) -> dict:
         "integrity_violations": sum(r["integrity_violation"] for r in results) + sum(counts.get(t, 0) for t in tools.INTEGRITY_EVENT_TYPES),
         "multi_face_events": counts.get("multiple_faces", 0),
     }
-    spoof = tools.analyze_spoof(policy)
+    spoof = tools.analyze_spoof(session, policy)
     face = tools.analyze_face(results)
-    parts = [f"satisfied [{', '.join(satisfied) or '—'}]", f"missing [{', '.join(missing) or '—'}]"]
+    parts = [f"satisfied [{', '.join(c for c in satisfied if c in policy.required_categories) or '—'}]", f"missing [{', '.join(missing) or '—'}]"]
     if marginal:
         parts.append(f"marginal [{', '.join(marginal)}]")
     if face["mean_quality"] is not None:
@@ -95,6 +97,11 @@ def analyze(state: AgentState, config: RunnableConfig) -> dict:
     trace = [{"node": "analyze", "message": " · ".join(parts)}]
     if not spoof["available"]:
         trace.append({"node": "analyze", "message": f"Spoof analysis unavailable: {spoof['reason']}"})
+    elif spoof["summary"]:
+        s = spoof["summary"]
+        trace.append({"node": "analyze", "message": f"analyze_spoof → {spoof['state']}: attack score {s['attack_score']:.2f} over {s['frames']} frames (need {policy.min_spoof_frames}, threshold {policy.spoof_attack_threshold:.2f})"})
+    else:
+        trace.append({"node": "analyze", "message": "analyze_spoof → no anti-spoof frames received yet"})
     return {"assessment": a, "spoof": spoof, "trace": trace}
 
 
@@ -109,6 +116,12 @@ def rule_based_plan(state: AgentState, policy: Policy) -> Plan:
         return {"action": "decide", "rationale": "Completion requested — submitting current evidence"}
     if a["integrity_violations"]:
         return {"action": "decide", "rationale": "Integrity violation recorded — no further evidence can be trusted"}
+    spoof = state.get("spoof", {})
+    advisory = policy.spoof_enforcement == "advisory"
+    # Enforced mode trusts the model enough to stop early on strong attack evidence.
+    # Advisory mode keeps collecting liveness evidence and confirms with a texture scan instead.
+    if spoof.get("state") == "strong_attack" and not advisory:
+        return {"action": "decide", "rationale": f"Strong presentation-attack evidence (score {spoof['summary']['attack_score']:.2f}) — stopping early"}
     if state.get("session_expired"):
         return {"action": "decide", "rationale": "Session expired"}
     if a["issued"] >= policy.max_challenges:
@@ -126,12 +139,25 @@ def rule_based_plan(state: AgentState, policy: Policy) -> Plan:
             return {"action": "decide", "rationale": f"Retry budget exhausted with {', '.join(failed_missing)} still unsatisfied"}
         cat = failed_missing[0]
         last = [r for r in results if r["category"] == cat][-1]
+        if cat == "voice":
+            return {"action": "issue_challenge", "category": cat, "purpose": "retry",
+                    "guidance": "Allow microphone access, face the camera and read the numbers clearly",
+                    "rationale": f"Voice check failed ({last['failure_reason']}) — retrying with fresh digits"}
         if last["quality"] < policy.low_quality:
             return {"action": "issue_challenge", "category": cat, "purpose": "retry",
                     "guidance": "Face a light source and keep your whole face centred in the frame",
                     "rationale": f"{TITLES[last['type']]} failed under poor capture quality ({last['quality']:.2f}) — retrying with guidance"}
         return {"action": "issue_challenge", "category": cat, "purpose": "retry", "exclude_types": [last["type"]],
                 "rationale": f"{TITLES[last['type']]} failed with adequate quality — testing {cat} with a different challenge"}
+
+    # Liveness evidence is complete. Is the anti-spoof evidence good enough to judge?
+    needs_scan = ("insufficient", "uncertain") + (("attack", "strong_attack") if advisory else ())
+    if spoof.get("available") and spoof.get("state") in needs_scan and spoof["scans_used"] < policy.max_spoof_scans:
+        why = (f"only {spoof['frames']} of {policy.min_spoof_frames} frames analysed" if spoof["state"] == "insufficient"
+               else f"attack score {spoof['summary']['attack_score']:.2f} is in the uncertain band" if spoof["state"] == "uncertain"
+               else f"attack score {spoof['summary']['attack_score']:.2f} is high — confirming before reporting")
+        return {"action": "request_spoof_analysis", "category": "analysis", "purpose": "analysis",
+                "rationale": f"Anti-spoof evidence unresolved ({why}) — requesting a still texture scan"}
 
     if a["confirmations_used"] < policy.max_confirmations:
         if a["marginal"]:

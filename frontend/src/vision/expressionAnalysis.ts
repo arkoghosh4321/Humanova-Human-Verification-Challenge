@@ -14,6 +14,11 @@ export function blinkScore(b: Blendshapes): number {
   return (get(b, 'eyeBlinkLeft') + get(b, 'eyeBlinkRight')) / 2
 }
 
+/** Mouth openness from the jawOpen blendshape — used to tell the candidate's speech from another voice. */
+export function mouthOpen(b: Blendshapes): number {
+  return get(b, 'jawOpen')
+}
+
 export function smileScore(b: Blendshapes): number {
   return (get(b, 'mouthSmileLeft') + get(b, 'mouthSmileRight')) / 2
 }

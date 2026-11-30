@@ -14,6 +14,12 @@ CATEGORY_OF: dict[str, str] = {
     "look_down": "head",
     "smile": "expression",
     "follow_dot": "tracking",
+    # Not a liveness challenge: a short still capture that exists to collect
+    # anti-spoofing frames when the agent judges that evidence insufficient.
+    "spoof_scan": "analysis",
+    # Read random server-issued digits aloud; passes on voice activity that is
+    # synchronised with lip movement (audio-visual liveness). Content is not transcribed.
+    "speak_digits": "voice",
 }
 
 TYPES_BY_CATEGORY: dict[str, list[str]] = {}
@@ -37,24 +43,55 @@ class Thresholds:
     # A pass whose metric is below threshold × this factor counts as "marginal".
     marginal_factor: float = 1.15
     follow_marginal_correlation: float = 0.7
+    # Voice challenge (uncalibrated starting points)
+    voice_min_voiced_ms: int = 800
+    voice_min_av_correlation: float = 0.25
+    voice_min_samples: int = 20
 
 
 @dataclass(frozen=True)
 class Policy:
     version: str = "2026.11-mvp"
-    required_categories: tuple[str, ...] = ("head", "eyes", "tracking")
-    max_challenges: int = 6
+    required_categories: tuple[str, ...] = ("head", "eyes", "tracking", "voice")
+    max_challenges: int = 8
+    speak_digits_count: int = 4
+    speak_digits_timeout_ms: int = 10000
+
+    # ── Continuous monitoring (after PASS_CHECKS) ─────────────────
+    monitor_max_minutes: int = 120
+    # Penalty points at which a monitored session is FLAGGED for human review.
+    proctor_flag_points: int = 12
     max_retries: int = 2
     max_confirmations: int = 1
     low_quality: float = 0.5
     # Client-reported multiple-face events tolerated before escalation.
     max_multi_face_events: int = 3
-    # Anti-spoofing (Milestone 4). While no model is deployed, the agent cannot
-    # request analysis and the decision explicitly states the gap.
-    spoof_model_available: bool = False
-    require_spoof_evidence: bool = False
-    spoof_attack_threshold: float = 0.5
     follow_dot_segment_ms: int = 1300
+
+    # ── Anti-spoofing (Milestone 4) ───────────────────────────────
+    # Model: MiniFASNetV2-SE INT8 (facenox/face-antispoof-onnx, Apache-2.0),
+    # run in the browser. Evidence is only counted if it names this model.
+    spoof_model_available: bool = True
+    spoof_model_id: str = "minifasnet-v2se-int8"
+    require_spoof_evidence: bool = True
+    # "advisory": the model cannot ESCALATE on its own — a high attack score yields
+    # INCONCLUSIVE (human review) and missing frames only warn. Chosen after the
+    # 2026-11-30 pilot: on our webcam 4 of 5 genuine clips scored P(real) < 0.5
+    # (domain shift), while liveness challenges caught 2 of 2 phone attacks.
+    # Switch to "enforced" once the threshold is calibrated on recorded attacks.
+    spoof_enforcement: str = "advisory"
+    # attack_score = 1 − frame-weighted mean P(real). UNCALIBRATED: the model's
+    # published metrics are on CelebA-Spoof, not on webcams with MediaPipe crops.
+    spoof_attack_threshold: float = 0.5
+    # Scores in [uncertain_low, threshold) are treated as unresolved.
+    spoof_uncertain_low: float = 0.4
+    # At or above this the agent stops collecting evidence early.
+    spoof_strong_attack: float = 0.7
+    min_spoof_frames: int = 12
+    max_spoof_scans: int = 1
+    spoof_scan_ms: int = 3000
+    # Plausibility: the client samples ~4 Hz; anything above this rate is fabricated.
+    max_spoof_fps: float = 10.0
     thresholds: Thresholds = field(default_factory=Thresholds)
 
     def summary(self) -> dict:
@@ -64,6 +101,9 @@ class Policy:
             "max_challenges": self.max_challenges,
             "max_retries": self.max_retries,
             "spoof_model_available": self.spoof_model_available,
+            "spoof_model_id": self.spoof_model_id,
+            "require_spoof_evidence": self.require_spoof_evidence,
+            "spoof_enforcement": self.spoof_enforcement,
         }
 
 

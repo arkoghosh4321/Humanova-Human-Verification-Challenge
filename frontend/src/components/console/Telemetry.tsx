@@ -21,6 +21,37 @@ export function PresencePanel() {
   )
 }
 
+export function SpoofPanel() {
+  const model = useVerification((s) => s.spoofModel)
+  const latest = useVerification((s) => s.spoofLatest)
+  const hist = useVerification((s) => s.history.spoof)
+  const recent = hist.slice(-12)
+  const mean = recent.length ? recent.reduce((a, v) => a + v, 0) / recent.length : null
+  const tone = mean === null ? 'ink' : mean >= 0.6 ? 'pass' : mean >= 0.5 ? 'warn' : 'fail'
+  const status =
+    model === 'ready' ? (mean === null ? 'awaiting frames' : mean >= 0.6 ? 'bona fide indicated' : mean >= 0.5 ? 'uncertain' : 'attack indicated')
+    : model === 'loading' ? 'loading model…' : model === 'error' ? <span className="text-fail">model failed</span> : 'offline'
+  return (
+    <Panel title="Anti-spoofing" aside={status}>
+      <div className="grid grid-cols-3 gap-3">
+        <Readout label="P(real) · 3s" value={mean === null ? '—' : mean.toFixed(2)} tone={tone} />
+        <Readout label="Last frame" value={latest ? latest.pReal.toFixed(2) : '—'} />
+        <Readout label="Inference" value={latest ? latest.inferenceMs.toFixed(0) : '—'} unit="ms" />
+      </div>
+      <div className="mt-4">
+        <div className="flex justify-between font-mono text-[10px] uppercase tracking-[0.12em] text-ink-mute">
+          <span>P(real) per frame · 4 Hz</span>
+          <span>threshold 0.50</span>
+        </div>
+        <Sparkline values={hist} min={0} max={1} threshold={0.5} color={tone === 'fail' ? 'var(--color-fail)' : 'var(--color-pass)'} />
+      </div>
+      <p className="mt-2 font-mono text-[10px] leading-relaxed text-ink-mute">
+        MiniFASNetV2-SE · INT8 · on-device · <span className="text-warn">advisory</span> — flags for review, cannot reject on its own until calibrated.
+      </p>
+    </Panel>
+  )
+}
+
 export function QualityPanel() {
   const q = useVerification((s) => s.frame?.quality)
   const L = QUALITY_LIMITS

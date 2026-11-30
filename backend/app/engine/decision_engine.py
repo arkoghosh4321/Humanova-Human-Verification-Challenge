@@ -89,16 +89,32 @@ def decide(inp: DecisionInput) -> Decision:
         rules.append(RuleOutcome("R2", "Mandatory challenges", "fail", f"Unsatisfied: {', '.join(missing)} — {why}", floor))
 
     # 3 ── Anti-spoofing evidence ───────────────────────────────
-    if inp.spoof_output is not None:
-        score = float(inp.spoof_output.get("attack_score", 0))
-        if score >= p.spoof_attack_threshold:
-            rules.append(RuleOutcome("R3", "Anti-spoofing", "fail", f"Attack score {score:.2f} ≥ threshold {p.spoof_attack_threshold:.2f}", "ESCALATE"))
+    spoof = inp.spoof_output
+    frames = int(spoof["frames"]) if spoof else 0
+    advisory = p.spoof_enforcement == "advisory"
+    mode = " [advisory — model not yet calibrated for this camera pipeline]" if advisory else ""
+    if not p.spoof_model_available:
+        rules.append(RuleOutcome("R3", "Anti-spoofing", "skip", "No anti-spoofing model deployed — this result covers liveness challenges only"))
+    elif spoof is None or frames < p.min_spoof_frames:
+        detail = f"Only {frames} of {p.min_spoof_frames} required frames were analysed by the anti-spoof model{mode}"
+        if p.require_spoof_evidence and not advisory:
+            rules.append(RuleOutcome("R3", "Anti-spoofing", "fail", detail, "INCONCLUSIVE"))
         else:
-            rules.append(RuleOutcome("R3", "Anti-spoofing", "pass", f"Attack score {score:.2f} below threshold {p.spoof_attack_threshold:.2f}"))
-    elif p.require_spoof_evidence:
-        rules.append(RuleOutcome("R3", "Anti-spoofing", "fail", "Required anti-spoofing evidence is absent", "INCONCLUSIVE"))
+            rules.append(RuleOutcome("R3", "Anti-spoofing", "warn", detail))
     else:
-        rules.append(RuleOutcome("R3", "Anti-spoofing", "skip", "No anti-spoofing model deployed yet (Milestone 4) — this result covers liveness challenges only"))
+        score = float(spoof["attack_score"])
+        ratio = float(spoof.get("attack_frame_ratio", 0))
+        stats = f"attack score {score:.2f} over {frames} frames ({ratio:.0%} of frames flagged)"
+        if score >= p.spoof_attack_threshold:
+            if advisory:
+                rules.append(RuleOutcome("R3", "Anti-spoofing", "fail", f"Possible presentation attack: {stats} ≥ threshold {p.spoof_attack_threshold:.2f} — human review advised{mode}", "INCONCLUSIVE"))
+            else:
+                rules.append(RuleOutcome("R3", "Anti-spoofing", "fail", f"Presentation-attack evidence: {stats} ≥ threshold {p.spoof_attack_threshold:.2f}", "ESCALATE"))
+        elif score >= p.spoof_uncertain_low:
+            detail = f"Unresolved: {stats} lies in the uncertain band [{p.spoof_uncertain_low:.2f}, {p.spoof_attack_threshold:.2f}){mode}"
+            rules.append(RuleOutcome("R3", "Anti-spoofing", "warn", detail, None if advisory else "INCONCLUSIVE"))
+        else:
+            rules.append(RuleOutcome("R3", "Anti-spoofing", "pass", f"No attack indicated: {stats}, below {p.spoof_uncertain_low:.2f} (uncalibrated threshold){mode}"))
 
     # 4 ── Quality & uncertainty ────────────────────────────────
     passed = [r for r in inp.results if r.passed]

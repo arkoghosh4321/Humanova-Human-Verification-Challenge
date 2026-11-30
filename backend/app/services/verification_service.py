@@ -10,14 +10,15 @@ from app.engine.policy_engine import DEFAULT_POLICY
 from app.schemas.challenge import EvidenceAck, EvidenceIn
 from app.schemas.verification import AgentStepOut, ChallengeReport, DecisionOut, VerificationReport
 from app.security.nonce import as_utc, utcnow, verify_secret
-from app.security.validation import validate_evidence
+from app.security.validation import validate_evidence, validate_spoof_summary
+from app.services.monitoring_service import summary as monitoring_summary
 
 # Client clocks and network add jitter; allow this much beyond wall-clock time.
 CLOCK_SKEW = timedelta(seconds=2)
 
 
 def _require_open(session: VerificationSession) -> None:
-    if session.status == "decided":
+    if session.status in ("decided", "monitoring", "monitored"):
         raise HTTPException(status.HTTP_409_CONFLICT, "Session already decided")
     if session.status == "expired":
         raise HTTPException(status.HTTP_410_GONE, "Session expired")
@@ -76,6 +77,14 @@ def submit_evidence(db: Session, session: VerificationSession, body: EvidenceIn)
         v = validate_evidence(challenge.challenge_type, challenge.parameters, body.evidence, body.duration_ms, DEFAULT_POLICY)
         verdict_passed, reason, violation, margin, marginal = v.passed, v.reason, v.integrity_violation, v.margin, v.marginal
 
+    spoof = validate_spoof_summary(body.spoof, body.duration_ms, DEFAULT_POLICY)
+    if spoof.integrity_violation:
+        violation, verdict_passed = True, False
+        reason = f"Implausible anti-spoof evidence: {spoof.note}"
+    if challenge.challenge_type == "spoof_scan" and not violation and (not spoof.accepted or body.spoof.frames < DEFAULT_POLICY.min_spoof_frames // 2):  # type: ignore[union-attr]
+        verdict_passed = False
+        reason = f"Texture scan collected too few usable frames ({spoof.note or f'{body.spoof.frames} frames'})"  # type: ignore[union-attr]
+
     db.add(ChallengeResult(
         challenge_id=challenge.id,
         passed=verdict_passed,
@@ -87,6 +96,7 @@ def submit_evidence(db: Session, session: VerificationSession, body: EvidenceIn)
         margin=margin,
         marginal=marginal,
         evidence=body.evidence,
+        spoof_summary=body.spoof.model_dump() if spoof.accepted and body.spoof else None,
     ))
     challenge.status = "answered"
     audit(db, session.id, "evidence_received", {"challenge_id": challenge.id, "passed": verdict_passed, "violation": violation})
@@ -94,6 +104,7 @@ def submit_evidence(db: Session, session: VerificationSession, body: EvidenceIn)
     return EvidenceAck(
         challenge_id=challenge.id, challenge_type=challenge.challenge_type, accepted=not violation,
         passed=verdict_passed, reason=reason, integrity_violation=violation, marginal=marginal,
+        spoof_accepted=spoof.accepted, spoof_note=spoof.note,
     )
 
 
@@ -119,6 +130,8 @@ def build_report(session: VerificationSession) -> VerificationReport:
             quality_score=c.result.quality_score if c.result else None,
             failure_reason=c.result.failure_reason if c.result else None,
             evidence=c.result.evidence if c.result else None,
+            spoof=c.result.spoof_summary if c.result else None,
         ) for c in session.challenges],
         event_counts=counts,
+        monitoring=monitoring_summary(session),
     )

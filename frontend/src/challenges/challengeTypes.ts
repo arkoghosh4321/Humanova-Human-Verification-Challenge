@@ -1,3 +1,5 @@
+import type { SpoofSummary } from '../vision/spoofInference'
+
 export type ChallengeType =
   | 'blink_twice'
   | 'turn_left'
@@ -6,8 +8,10 @@ export type ChallengeType =
   | 'look_down'
   | 'smile'
   | 'follow_dot'
+  | 'spoof_scan'
+  | 'speak_digits'
 
-export type ChallengeCategory = 'eyes' | 'head' | 'expression' | 'tracking'
+export type ChallengeCategory = 'eyes' | 'head' | 'expression' | 'tracking' | 'analysis' | 'voice'
 
 export interface FollowDotParams {
   /** Horizontal waypoints in screen space, −1 (left) … 1 (right). */
@@ -21,9 +25,13 @@ export interface ChallengeSpec {
   category: ChallengeCategory
   timeoutMs: number
   params?: FollowDotParams
+  /** Duration of a still texture scan (spoof_scan only). */
+  scanMs?: number
+  /** Random digits to read aloud (speak_digits only). */
+  digits?: string
   /** One-time value from the server; echoed back with the evidence. */
   nonce?: string | null
-  purpose?: 'required' | 'retry' | 'confirmation'
+  purpose?: 'required' | 'retry' | 'confirmation' | 'analysis'
   /** Why the agent chose this challenge. */
   rationale?: string
   /** User-facing advice attached by the agent (e.g. after a low-quality failure). */
@@ -50,6 +58,8 @@ export interface Decision {
   riskScore: number | null
   satisfied: string[]
   missing: string[]
+  /** Session-level anti-spoof aggregate (server) — null when none was collected. */
+  spoof: { frames: number; attackScore: number; attackFrameRatio: number; minReal: number } | null
   /** 'server' = deterministic policy engine; 'local' = offline fallback rules. */
   source: 'server' | 'local'
   policyVersion?: string
@@ -60,6 +70,8 @@ export interface ServerVerdict {
   reason: string | null
   integrityViolation: boolean
   marginal: boolean
+  spoofAccepted: boolean
+  spoofNote: string | null
 }
 
 export type Directive =
@@ -78,6 +90,8 @@ export interface ChallengeResult {
   evidence: Record<string, number>
   /** The server's re-validation — authoritative over `passed` when present. */
   server?: ServerVerdict
+  /** Anti-spoof inference over the frames sampled while this challenge was active. */
+  spoof?: SpoofSummary
 }
 
 /** Mirrors the decision statuses defined for the Risk & Decision Engine (M5). */
@@ -91,6 +105,8 @@ export const CHALLENGE_META: Record<ChallengeType, { title: string; instruction:
   look_down: { title: 'Look down', instruction: 'Tilt your head downward', category: 'head', strength: 'medium' },
   smile: { title: 'Smile', instruction: 'Give a clear smile', category: 'expression', strength: 'low' },
   follow_dot: { title: 'Follow target', instruction: 'Follow the moving target with your eyes or head', category: 'tracking', strength: 'medium' },
+  spoof_scan: { title: 'Texture scan', instruction: 'Hold still and look straight at the camera', category: 'analysis', strength: 'medium' },
+  speak_digits: { title: 'Speak digits', instruction: 'Read these numbers aloud', category: 'voice', strength: 'medium' },
 }
 
 export const CATEGORY_POOL: Record<ChallengeCategory, ChallengeType[]> = {
@@ -98,4 +114,6 @@ export const CATEGORY_POOL: Record<ChallengeCategory, ChallengeType[]> = {
   head: ['turn_left', 'turn_right', 'look_up', 'look_down'],
   expression: ['smile'],
   tracking: ['follow_dot'],
+  analysis: ['spoof_scan'],
+  voice: ['speak_digits'],
 }
