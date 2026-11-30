@@ -41,31 +41,28 @@ import numpy as np
 import onnxruntime as ort
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_MODEL = ROOT / "frontend" / "public" / "models" / "anti_spoof.onnx"
+MODELS_DIR = ROOT / "frontend" / "public" / "models"
+# (file, crop scale) — must match MODELS in frontend/src/vision/spoofInference.ts
+ENSEMBLE = (("minifasnet_v2.onnx", 2.7), ("minifasnet_v1se.onnx", 4.0))
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".bmp"}
 VIDEO_EXT = {".mp4", ".mov", ".avi", ".webm", ".mkv"}
-SIZE = 128
-EXPANSION = 1.5  # must match frontend/src/vision/spoofInference.ts
+SIZE = 80
 
 
-# ── Preprocessing: identical to the model's reference implementation ──
-def crop_square(img: np.ndarray, x: int, y: int, w: int, h: int, factor: float = EXPANSION) -> np.ndarray:
-    ih, iw = img.shape[:2]
-    side = int(max(w, h) * factor)
+# ── Preprocessing: identical to the reference (yakhyo/uniface, spoofing/minifasnet.py) ──
+def crop_scaled(bgr: np.ndarray, x: int, y: int, w: int, h: int, scale: float) -> np.ndarray:
+    """Face box scaled around its centre (scale capped to fit the frame), clipped, resized to 80×80."""
+    ih, iw = bgr.shape[:2]
+    scale = min((ih - 1) / h, (iw - 1) / w, scale)
     cx, cy = x + w / 2, y + h / 2
-    x0, y0 = int(cx - side / 2), int(cy - side / 2)
-    x1, y1 = max(0, x0), max(0, y0)
-    x2, y2 = min(iw, x0 + side), min(ih, y0 + side)
-    patch = img[y1:y2, x1:x2]
-    return cv2.copyMakeBorder(
-        patch, max(0, -y0), max(0, y0 + side - ih), max(0, -x0), max(0, x0 + side - iw), cv2.BORDER_REFLECT_101
-    )
+    x1, y1 = max(0, int(cx - w * scale / 2)), max(0, int(cy - h * scale / 2))
+    x2, y2 = min(iw - 1, int(cx + w * scale / 2)), min(ih - 1, int(cy + h * scale / 2))
+    return cv2.resize(bgr[y1:y2 + 1, x1:x2 + 1], (SIZE, SIZE))
 
 
-def to_tensor(rgb_crop: np.ndarray) -> np.ndarray:
-    interp = cv2.INTER_LANCZOS4 if rgb_crop.shape[0] < SIZE else cv2.INTER_AREA
-    img = cv2.resize(rgb_crop, (SIZE, SIZE), interpolation=interp)
-    return img.transpose(2, 0, 1).astype(np.float32)[None] / 255.0
+def to_tensor(bgr_crop: np.ndarray) -> np.ndarray:
+    """BGR, raw 0–255 floats, NCHW — no normalisation for this model."""
+    return bgr_crop.astype(np.float32).transpose(2, 0, 1)[None]
 
 
 class FaceFinder:
@@ -116,9 +113,18 @@ def frames_of(path: Path, every: int, max_frames: int):
     cap.release()
 
 
-def p_real(session: ort.InferenceSession, tensor: np.ndarray) -> float:
-    real, spoof = session.run(None, {"input": tensor})[0][0]
-    return float(1 / (1 + np.exp(-(real - spoof))))
+def load_ensemble(models_dir: Path) -> list[tuple[ort.InferenceSession, float]]:
+    return [(ort.InferenceSession(str(models_dir / f), providers=["CPUExecutionProvider"]), s) for f, s in ENSEMBLE]
+
+
+def p_real(ensemble: list[tuple[ort.InferenceSession, float]], bgr: np.ndarray, box: tuple[int, int, int, int]) -> float:
+    """Mean over models of softmax(logits)[1] — class 1 is 'real'."""
+    total = 0.0
+    for sess, scale in ensemble:
+        logits = sess.run(None, {sess.get_inputs()[0].name: to_tensor(crop_scaled(bgr, *box, scale))})[0][0]
+        e = np.exp(logits - logits.max())
+        total += float(e[1] / e.sum())
+    return total / len(ensemble)
 
 
 # ── Metrics ───────────────────────────────────────────────────
@@ -157,7 +163,7 @@ def sweep(bona: list[float], attacks: dict[str, list[float]], target_bpcer: floa
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", type=Path, required=True)
-    ap.add_argument("--model", type=Path, default=DEFAULT_MODEL)
+    ap.add_argument("--models-dir", type=Path, default=MODELS_DIR, help="folder holding the MiniFASNet ensemble")
     ap.add_argument("--threshold", type=float, default=0.5, help="P(real) at or above this = bona fide (server attack threshold = 1 − this)")
     ap.add_argument("--every", type=int, default=5, help="sample every Nth video frame")
     ap.add_argument("--max-frames", type=int, default=60, help="frames per video")
@@ -168,7 +174,7 @@ def main() -> None:
 
     if not args.data.is_dir():
         sys.exit(f"Data folder not found: {args.data}")
-    session = ort.InferenceSession(str(args.model), providers=["CPUExecutionProvider"])
+    ensemble = load_ensemble(args.models_dir)
     finder = None if args.no_detect else FaceFinder()
 
     presentations: list[Presentation] = []
@@ -181,15 +187,15 @@ def main() -> None:
             for bgr in frames_of(f, args.every, args.max_frames):
                 pres.frames += 1
                 if finder:
-                    box = finder(bgr)
-                    if box is None:
+                    found = finder(bgr)
+                    if found is None:
                         pres.skipped += 1
                         continue
-                    crop = crop_square(bgr, *map(int, box))
+                    box = tuple(map(int, found))
                 else:
-                    crop = bgr
+                    box = (0, 0, bgr.shape[1], bgr.shape[0])
                 t0 = time.perf_counter()
-                pres.p_real.append(p_real(session, to_tensor(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))))
+                pres.p_real.append(p_real(ensemble, bgr, box))
                 latencies.append((time.perf_counter() - t0) * 1000)
             presentations.append(pres)
             s = pres.score
@@ -229,7 +235,7 @@ def main() -> None:
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps({
-            "model": str(args.model.name),
+            "model": "minifasnet-v2-v1se-ensemble",
             "at_threshold": at,
             "sweep": sw,
             "roc_auc": auc,

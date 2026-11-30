@@ -2,6 +2,7 @@ import { motion } from 'motion/react'
 import { Link } from 'react-router-dom'
 import { ChallengeGlyph } from '../components/ChallengeGlyph'
 import { ExplanationSource } from '../components/ExplanationSource'
+import { RetentionNote, ReviewPanel } from '../components/ReviewPanel'
 import { ease, Reveal, SectionLabel } from '../components/ui'
 import { CHALLENGE_META, type ProvisionalStatus } from '../challenges/challengeTypes'
 import { EVENT_LABEL } from '../proctoring/proctorController'
@@ -87,6 +88,14 @@ export default function Report() {
         <Metric label="Multiple-face events" value={String(multiFace)} note="client-reported" />
         <Metric label="Risk score" value={d.riskScore !== null ? `${d.riskScore.toFixed(0)}` : '—'} note="display only · not used to decide" />
       </Reveal>
+
+      {/* ── Human review ── */}
+      {report.review && (
+        <Reveal className="mt-14">
+          <div className="kicker mb-3">Human review</div>
+          <ReviewPanel report={report} />
+        </Reveal>
+      )}
 
       {/* ── Policy rules ── */}
       <section className="mt-20">
@@ -184,7 +193,7 @@ export default function Report() {
         Scope: this report assesses liveness and presentation-attack evidence for one camera session. It does not establish
         legal identity and has not been evaluated against deepfake or camera-injection attacks. Anti-spoof thresholds are not
         yet calibrated for this capture pipeline. Camera frames were processed on the participant's device; only the
-        summaries listed above reached the server.
+        summaries listed above reached the server. <RetentionNote report={report} />
       </Reveal>
     </article>
   )

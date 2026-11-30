@@ -9,6 +9,7 @@ from app.engine.policy_engine import DEFAULT_POLICY
 from app.engine.proctor_policy import EVENT_RULES, assess
 from app.schemas.monitoring import MonitorStatus, ProctorEventIn
 from app.security.nonce import as_utc, utcnow
+from app.services.review_service import mark_review_pending
 
 
 def _status(session: VerificationSession, m: MonitoringSession, **action) -> MonitorStatus:
@@ -73,6 +74,7 @@ def record_event(db: Session, session: VerificationSession, ev: ProctorEventIn) 
     action = "warn"
     if a.status == "FLAGGED" and not was_flagged:
         m.flagged_at = utcnow()
+        mark_review_pending(session, "Exam monitoring FLAGGED")
         action = "flag"
         message = f"{message} This session has been flagged for review."
         audit(db, session.id, "monitoring_flagged", {"points": a.points})

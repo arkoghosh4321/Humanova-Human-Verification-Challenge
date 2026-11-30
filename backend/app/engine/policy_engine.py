@@ -69,10 +69,12 @@ class Policy:
     follow_dot_segment_ms: int = 1300
 
     # ── Anti-spoofing (Milestone 4) ───────────────────────────────
-    # Model: MiniFASNetV2-SE INT8 (facenox/face-antispoof-onnx, Apache-2.0),
-    # run in the browser. Evidence is only counted if it names this model.
+    # Model runs in the browser. Evidence is only counted if it names this model.
     spoof_model_available: bool = True
-    spoof_model_id: str = "minifasnet-v2se-int8"
+    # MiniFASNet V2 + V1SE ensemble (Minivision, Apache-2.0). Replaced the facenox
+    # INT8 model on 2026-12-01: on our webcam that model scored genuine faces
+    # 0.09–0.75; this ensemble scored the same clips 0.94–1.00.
+    spoof_model_id: str = "minifasnet-v2-v1se-ensemble"
     require_spoof_evidence: bool = True
     # "advisory": the model cannot ESCALATE on its own — a high attack score yields
     # INCONCLUSIVE (human review) and missing frames only warn. Chosen after the

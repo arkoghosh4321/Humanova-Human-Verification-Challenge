@@ -38,6 +38,18 @@ Tests: `cd backend; .\.venv\Scripts\python -m pytest -q` and `cd frontend; npm r
 
 If the backend is unreachable, the console falls back to local rules and labels the result provisional.
 
+## Database: migrations, retention and review
+
+- **Migrations (Alembic):** the schema lives in `backend/app/database/models.py`; every change is a numbered file in
+  `backend/app/database/migrations/versions/`. The server applies pending migrations on startup, keeping existing data.
+  After editing `models.py`: `cd backend; .\.venv\Scripts\alembic revision --autogenerate -m "what changed"`, review the
+  generated file, restart. A test fails if models and migrations ever disagree.
+- **Retention:** sessions older than `HG_RETENTION_DAYS` (default 30) are deleted with all their records by a job that
+  runs on startup and every hour. Sessions awaiting human review are kept. Each run is logged with counts only.
+- **Human review:** an ESCALATE verdict or FLAGGED monitoring marks a session *pending review*. An examiner records
+  *cleared* or *confirmed* (with name and note) on the report page using `HG_REVIEWER_KEY` — never the candidate's
+  session key. The system's verdict is kept unchanged next to the human decision. Reviewer API: `/api/v1/review/...`.
+
 ## Optional: Gemini in the agent
 
 Put `HG_GEMINI_API_KEY=<key>` in `backend/.env` and restart the backend. Then:

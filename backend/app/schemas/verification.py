@@ -67,6 +67,8 @@ class VerificationReport(BaseModel):
     challenges: list[ChallengeReport]
     event_counts: dict[str, int]
     monitoring: dict | None = None
+    review: dict | None = None
+    retention: dict | None = None
 
 
 __all__ = ["AgentStepOut", "ChallengeOut", "DecisionOut", "EvidenceAck", "RuleOut", "TraceStep", "VerificationReport"]

@@ -22,6 +22,20 @@ class Settings(BaseSettings):
     create_session_per_minute: int = 12
     session_requests_per_minute: int = 120
 
+    # ── Human review ──────────────────────────────────────────────
+    # Secret that reviewers (examiners) enter to record a review decision.
+    # Separate from session keys so a candidate can never review their own session.
+    # Empty = reviewer endpoints disabled.
+    reviewer_key: str = ""
+    reviewer_requests_per_minute: int = 60
+
+    # ── Data retention ────────────────────────────────────────────
+    # Sessions older than this are deleted with all their records (0 = keep forever).
+    # Sessions with a pending human review are kept until the review is done.
+    retention_days: int = 30
+    retention_interval_minutes: int = 60
+    retention_scheduler: bool = True
+
     # ── Optional LLM (Gemini) ─────────────────────────────────────
     # Empty key = LLM off; the agent then uses its deterministic rules only.
     # The key stays on the server — it is never sent to the browser.

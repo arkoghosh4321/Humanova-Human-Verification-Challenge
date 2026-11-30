@@ -11,7 +11,7 @@ export class ApiError extends Error {
 /** Thrown when the server could not be reached at all (vs. an HTTP error response). */
 export class NetworkError extends Error {}
 
-export async function request<T>(path: string, init: { method?: string; token?: string; body?: unknown; timeoutMs?: number } = {}): Promise<T> {
+export async function request<T>(path: string, init: { method?: string; token?: string; body?: unknown; timeoutMs?: number; headers?: Record<string, string> } = {}): Promise<T> {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), init.timeoutMs ?? 8000)
   let res: Response
@@ -22,6 +22,7 @@ export async function request<T>(path: string, init: { method?: string; token?: 
       headers: {
         ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...(init.token ? { Authorization: `Bearer ${init.token}` } : {}),
+        ...(init.headers ?? {}),
       },
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
     })

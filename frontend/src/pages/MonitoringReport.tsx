@@ -1,6 +1,7 @@
 import { motion } from 'motion/react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { RetentionNote, ReviewPanel } from '../components/ReviewPanel'
 import { ease, Reveal, SectionLabel } from '../components/ui'
 import { EVENT_LABEL } from '../proctoring/proctorController'
 import { PROCTOR_LIMITS } from '../proctoring/proctorEngine'
@@ -258,6 +259,13 @@ export default function MonitoringReport() {
         ))}
       </Reveal>
 
+      {report.review && (
+        <Reveal className="mt-14">
+          <div className="kicker mb-3">Human review</div>
+          <ReviewPanel report={report} />
+        </Reveal>
+      )}
+
       <section className="mt-20">
         <Reveal><SectionLabel index="01">Penalty points over time</SectionLabel></Reveal>
         <Reveal className="mt-6 rounded-xl border border-line bg-panel p-5"><PointsChart m={m} /></Reveal>
@@ -281,7 +289,7 @@ export default function MonitoringReport() {
       <Reveal className="mt-20 border-t border-line pt-6 text-[12.5px] leading-relaxed text-ink-mute">
         Scope: behaviours were detected in the candidate's browser from camera landmarks and microphone loudness; no video
         or audio was recorded or uploaded. Thresholds are uncalibrated starting points. A FLAGGED result means a person
-        should review the session — it is not, by itself, evidence of cheating.
+        should review the session — it is not, by itself, evidence of cheating. <RetentionNote report={report} />
       </Reveal>
     </article>
   )

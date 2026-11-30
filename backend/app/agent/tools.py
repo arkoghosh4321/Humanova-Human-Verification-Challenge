@@ -13,6 +13,7 @@ from app.engine.decision_engine import Decision, DecisionInput, ResultRecord, de
 from app.engine.policy_engine import CATEGORY_OF, TYPES_BY_CATEGORY, Policy
 from app.engine.risk_engine import challenge_score, quality_score, risk_score
 from app.security.nonce import as_utc, generate_secret, hash_secret, utcnow
+from app.services.review_service import mark_review_pending
 
 INTEGRITY_EVENT_TYPES = ("nonce_mismatch", "replay_rejected", "foreign_challenge")
 DEFAULT_TIMEOUT_MS = 8000
@@ -230,6 +231,8 @@ def record_decision(
         final_status=decision.status,
         explanation=payload,
     ))
+    if decision.status == "ESCALATE":
+        mark_review_pending(session, "Verification verdict ESCALATE")
     if session.status != "expired":
         session.status = "decided"
     session.completed_at = now

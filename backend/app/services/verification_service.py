@@ -12,6 +12,7 @@ from app.schemas.verification import AgentStepOut, ChallengeReport, DecisionOut,
 from app.security.nonce import as_utc, utcnow, verify_secret
 from app.security.validation import validate_evidence, validate_spoof_summary
 from app.services.monitoring_service import summary as monitoring_summary
+from app.services.review_service import retention_summary, review_summary
 
 # Client clocks and network add jitter; allow this much beyond wall-clock time.
 CLOCK_SKEW = timedelta(seconds=2)
@@ -134,4 +135,6 @@ def build_report(session: VerificationSession) -> VerificationReport:
         ) for c in session.challenges],
         event_counts=counts,
         monitoring=monitoring_summary(session),
+        review=review_summary(session),
+        retention=retention_summary(session),
     )

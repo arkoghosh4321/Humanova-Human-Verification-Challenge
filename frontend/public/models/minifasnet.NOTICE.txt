@@ -1,0 +1,8 @@
+﻿MiniFASNet anti-spoofing models (minifasnet_v2.onnx, minifasnet_v1se.onnx)
+
+Architecture and weights: Silent-Face-Anti-Spoofing by Minivision AI
+  https://github.com/minivision-ai/Silent-Face-Anti-Spoofing  — Apache License 2.0
+ONNX conversion obtained from: https://huggingface.co/yakhyo/uniface-weights
+Preprocessing follows the reference implementation in yakhyo/uniface (uniface/spoofing/minifasnet.py).
+
+The full Apache License 2.0 text is in minifasnet.LICENSE.txt.

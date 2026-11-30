@@ -1,0 +1,10 @@
+Database migrations (Alembic).
+
+Each file in versions/ is one numbered, reviewable change to the database schema.
+The server applies any pending migrations automatically on startup, so existing
+data is kept when tables change.
+
+Workflow after editing app/database/models.py:
+  1. .venv\Scripts\alembic revision --autogenerate -m "short description"
+  2. Read the generated file in versions/ and adjust if needed
+  3. Restart the server (or run: .venv\Scripts\alembic upgrade head)

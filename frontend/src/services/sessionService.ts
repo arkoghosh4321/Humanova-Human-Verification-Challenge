@@ -50,6 +50,30 @@ interface ReportWire {
   }[]
   event_counts: Record<string, number>
   monitoring: MonitoringSummary | null
+  review: ReviewInfo | null
+  retention: RetentionInfo | null
+}
+
+export interface ReviewInfo {
+  status: 'not_required' | 'pending' | 'cleared' | 'confirmed'
+  reason: string | null
+  reviewed_by: string | null
+  reviewed_at: string | null
+  note: string | null
+}
+
+export interface RetentionInfo {
+  retention_days: number
+  delete_after: string | null
+  held_for_review: boolean
+}
+
+/**
+ * Record a human review. Uses the reviewer key (entered by the examiner), never the
+ * candidate's session key — the server rejects session keys on this endpoint.
+ */
+export function submitReview(sessionId: string, reviewerKey: string, body: { decision: 'cleared' | 'confirmed'; reviewer: string; note: string }): Promise<ReviewInfo> {
+  return request<ReviewInfo>(`/review/sessions/${sessionId}`, { method: 'POST', headers: { 'X-Reviewer-Key': reviewerKey }, body })
 }
 
 export interface SessionReport {
@@ -62,6 +86,8 @@ export interface SessionReport {
   challenges: ReportWire['challenges']
   eventCounts: Record<string, number>
   monitoring: MonitoringSummary | null
+  review: ReviewInfo | null
+  retention: RetentionInfo | null
 }
 
 interface AgentStepWire {
@@ -256,6 +282,8 @@ export class SessionClient {
       challenges: r.challenges,
       eventCounts: r.event_counts,
       monitoring: r.monitoring,
+      review: r.review,
+      retention: r.retention,
     }
   }
 

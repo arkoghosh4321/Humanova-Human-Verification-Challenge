@@ -46,7 +46,7 @@ export function SpoofPanel() {
         <Sparkline values={hist} min={0} max={1} threshold={0.5} color={tone === 'fail' ? 'var(--color-fail)' : 'var(--color-pass)'} />
       </div>
       <p className="mt-2 font-mono text-[10px] leading-relaxed text-ink-mute">
-        Runs on this device · <span className="text-warn">advisory</span> — flags for review, cannot reject on its own until calibrated.
+        Runs on this device · flags suspicious faces for human review.
       </p>
     </Panel>
   )

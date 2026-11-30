@@ -37,9 +37,18 @@ class VerificationSession(Base):
     # SHA-256 of the bearer credential handed to the client. The raw value is never stored.
     nonce_hash: Mapped[str] = mapped_column(String(64))
     retry_count: Mapped[int] = mapped_column(Integer, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Indexed: the retention job selects sessions by age.
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # ── Human review (never overwrites the system's verdict; stored alongside it) ──
+    # not_required → pending (ESCALATE verdict or FLAGGED monitoring) → cleared | confirmed
+    review_status: Mapped[str] = mapped_column(String(16), default="not_required", server_default="not_required", index=True)
+    review_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_note: Mapped[str | None] = mapped_column(String(1000), nullable=True)
 
     challenges: Mapped[list["Challenge"]] = relationship(back_populates="session", order_by="Challenge.sequence_number")
     audit_events: Mapped[list["AuditEvent"]] = relationship(back_populates="session", order_by="AuditEvent.created_at")
@@ -122,6 +131,20 @@ class MonitoringSession(Base):
     flagged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     session: Mapped[VerificationSession] = relationship(back_populates="monitoring")
+
+
+class RetentionRun(Base):
+    """One execution of the retention job. Holds counts only — no personal data."""
+
+    __tablename__ = "retention_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    ran_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    retention_days: Mapped[int] = mapped_column(Integer)
+    cutoff: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    sessions_deleted: Mapped[int] = mapped_column(Integer, default=0)
+    # Old sessions kept because a human review is still pending.
+    kept_for_review: Mapped[int] = mapped_column(Integer, default=0)
+    trigger: Mapped[str] = mapped_column(String(16), default="schedule")  # schedule | manual
 
 
 class AuditEvent(Base):
