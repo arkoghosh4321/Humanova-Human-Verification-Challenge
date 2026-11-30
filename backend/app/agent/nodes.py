@@ -40,8 +40,10 @@ def _step(node: str, message: str) -> dict:
 
 
 def _public(err: Exception) -> str:
-    """Error text for the user-visible trace: no vendor/model names (they stay in the stored decision for audit)."""
-    return re.sub(r"\bgemini-[\w.\-]+", "AI model", str(err), flags=re.IGNORECASE)
+    """Error text for the user-visible trace: no vendor/model names, and nothing that could be a credential."""
+    text = re.sub(r"\bgemini-[\w.\-]+", "AI model", str(err), flags=re.IGNORECASE)
+    # Defence in depth: redact any long token-like string (API keys, bearer tokens) that slipped through.
+    return re.sub(r"[A-Za-z0-9_\-.]{24,}", "[redacted]", text)
 
 
 # ── observe ───────────────────────────────────────────────────

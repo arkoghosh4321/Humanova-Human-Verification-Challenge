@@ -210,6 +210,29 @@ def test_truncated_output_is_rejected_and_trips_breaker(monkeypatch):
     assert calls == ["lite"]  # breaker: no second network call
 
 
+def test_pasted_key_whitespace_is_stripped():
+    from app.config import Settings
+    s = Settings(gemini_api_key='  "AQ.example-key-123"\n', reviewer_key=" example reviewer key \r\n")
+    assert s.gemini_api_key == "AQ.example-key-123"
+    assert s.reviewer_key == "example reviewer key"
+
+
+def test_malformed_key_never_appears_in_errors():
+    """A key with a line break makes httpx refuse the header; the key must not leak into any message."""
+    secret = "AQ.SuperSecretKeyValue1234567890abcdef"
+    c = client_mod.GeminiClient(secret + "\n", "lite", 5)  # bypasses Settings stripping on purpose
+    with pytest.raises(LLMError) as exc:
+        c.generate_json("s", "p")
+    assert secret not in str(exc.value) and "SuperSecret" not in str(exc.value)
+    assert "invalid API key format" in str(exc.value)
+
+
+def test_public_trace_redacts_token_like_strings():
+    from app.agent.nodes import _public
+    msg = _public(LLMError("Illegal header value b'AQ.FakeKeyForTestsOnly0000000000abcd'"))
+    assert "FakeKey" not in msg and "[redacted]" in msg
+
+
 def test_parse_json_strips_code_fences():
     assert _parse_json('```json\n{"a": 1}\n```') == {"a": 1}
     with pytest.raises(LLMError):

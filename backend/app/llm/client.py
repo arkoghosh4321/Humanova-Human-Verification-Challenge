@@ -64,8 +64,13 @@ class GeminiClient:
             )
         except httpx.TimeoutException as e:
             raise _Retryable(f"{model} timed out after {self._timeout:.0f} s") from e
+        except httpx.LocalProtocolError as e:
+            # Raised before sending, e.g. a key with spaces/line breaks. Its text can contain the
+            # header value — i.e. the API key — so it is never included in our message.
+            raise LLMError("invalid API key format (check for spaces or line breaks)") from e
         except httpx.HTTPError as e:
-            raise LLMError(f"{type(e).__name__}: {e}"[:200]) from e
+            # Transport errors: report the type only; exception text may echo request details.
+            raise LLMError(f"network error ({type(e).__name__})") from e
         if r.status_code in RETRYABLE_STATUS:
             raise _Retryable(f"{model} HTTP {r.status_code} (overloaded or rate-limited)")
         if r.status_code != 200:

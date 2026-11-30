@@ -51,6 +51,12 @@ class Settings(BaseSettings):
     # Let the LLM write the decision explanation (status always comes from the policy engine).
     llm_explanations: bool = True
 
+    @field_validator("gemini_api_key", "reviewer_key")
+    @classmethod
+    def strip_pasted_secret(cls, v: str) -> str:
+        """Dashboard copy-paste often adds spaces, line breaks or quotes; HTTP headers reject them."""
+        return v.strip().strip('"').strip("'").strip()
+
     @field_validator("database_url")
     @classmethod
     def use_psycopg_driver(cls, v: str) -> str:
