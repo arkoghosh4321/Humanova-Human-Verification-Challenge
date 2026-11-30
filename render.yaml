@@ -1,0 +1,39 @@
+# Render Blueprint: HumanGuard API (FastAPI) + PostgreSQL.
+# Render → New → Blueprint → pick this repository. Secrets marked `sync: false`
+# are asked for in the Render dashboard and never stored in git.
+
+services:
+  - type: web
+    name: humanguard-api
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # --proxy-headers: behind Render's proxy, per-client rate limits need the real client IP.
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*"
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      # Postgres connection string from the database below (converted to the psycopg driver by the app).
+      - key: HG_DATABASE_URL
+        fromDatabase:
+          name: humanguard-db
+          property: connectionString
+      # The Vercel site address, e.g. https://humanguard.vercel.app (comma-separate several).
+      - key: HG_CORS_ORIGINS
+        sync: false
+      # Examiner secret for the review box — Render generates a long random value.
+      - key: HG_REVIEWER_KEY
+        generateValue: true
+      # Optional: enables the AI-assisted agent. Leave empty to run on rules only.
+      - key: HG_GEMINI_API_KEY
+        sync: false
+      - key: HG_RETENTION_DAYS
+        value: "30"
+
+databases:
+  - name: humanguard-db
+    plan: free
+    databaseName: humanguard
+    user: humanguard

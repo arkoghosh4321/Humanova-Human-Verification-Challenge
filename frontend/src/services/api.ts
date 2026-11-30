@@ -1,4 +1,9 @@
-export const API_BASE: string = import.meta.env.VITE_API_URL ?? 'http://localhost:8000/api/v1'
+export const API_BASE: string = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000/api/v1').replace(/\/+$/, '')
+
+if (import.meta.env.PROD && !import.meta.env.VITE_API_URL) {
+  // A deployed site without the backend address would silently call localhost.
+  console.error('HumanGuard: VITE_API_URL was not set at build time — the console will run offline (local rules only).')
+}
 
 export class ApiError extends Error {
   readonly status: number

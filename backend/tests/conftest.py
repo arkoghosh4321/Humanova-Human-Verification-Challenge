@@ -5,7 +5,8 @@ from pathlib import Path
 
 # Isolated database per test run — must be set before the app is imported.
 _tmp = tempfile.mkdtemp()
-os.environ["HG_DATABASE_URL"] = f"sqlite:///{Path(_tmp) / 'test.db'}"
+# HG_TEST_DATABASE_URL lets the same suite run against PostgreSQL (e.g. a throwaway Docker container).
+os.environ["HG_DATABASE_URL"] = os.environ.get("HG_TEST_DATABASE_URL") or f"sqlite:///{Path(_tmp) / 'test.db'}"
 # Never call the real Gemini API from tests, even if backend/.env holds a key
 # (environment variables take precedence over the .env file). LLM tests inject a fake.
 os.environ["HG_GEMINI_API_KEY"] = ""
