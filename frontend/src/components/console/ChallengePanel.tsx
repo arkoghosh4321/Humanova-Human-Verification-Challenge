@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { CHALLENGE_META, type Decision, type ProvisionalStatus } from '../../challenges/challengeTypes'
 import { useVerification } from '../../store/verificationStore'
 import { ChallengeGlyph } from '../ChallengeGlyph'
+import { ExplanationSource } from '../ExplanationSource'
 import { ease } from '../ui'
 import { Panel } from './Instruments'
 
@@ -45,7 +46,10 @@ function DecisionCard({ d }: { d: Decision }) {
           </div>
         )}
       </div>
-      <p className="border-b border-line p-4 text-[13.5px] leading-relaxed text-ink-dim">{d.explanation}</p>
+      <div className="border-b border-line p-4">
+        <p className="text-[13.5px] leading-relaxed text-ink-dim">{d.explanation}</p>
+        <ExplanationSource d={d} />
+      </div>
       {d.spoof && (
         <div className="grid grid-cols-3 gap-3 border-b border-line px-4 py-3 font-mono text-[11px]">
           <span className="text-ink-mute">anti-spoof frames <span className="text-ink-dim">{d.spoof.frames}</span></span>

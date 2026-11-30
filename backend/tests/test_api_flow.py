@@ -69,7 +69,7 @@ def run_to_decision(client, sid, h, step, **answer_kw):
 
 
 def test_health(client):
-    assert client.get(f"{API}/health").json() == {"status": "ok"}
+    assert client.get(f"{API}/health").json()["status"] == "ok"
 
 
 def test_requires_credential(client):

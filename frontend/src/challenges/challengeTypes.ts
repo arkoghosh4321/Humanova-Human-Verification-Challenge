@@ -63,6 +63,10 @@ export interface Decision {
   /** 'server' = deterministic policy engine; 'local' = offline fallback rules. */
   source: 'server' | 'local'
   policyVersion?: string
+  /** Who wrote `explanation`: an LLM (status still set by the policy engine) or the deterministic template. */
+  explanationSource?: 'llm' | 'template'
+  explanationModel?: string | null
+  explanationTemplate?: string | null
 }
 
 export interface ServerVerdict {

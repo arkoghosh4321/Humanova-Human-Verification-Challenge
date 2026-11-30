@@ -40,6 +40,8 @@ class Plan(TypedDict, total=False):
     exclude_types: list[str]
     guidance: str
     rationale: str
+    # Specific challenge type chosen by the planner (validated); absent = random within category.
+    challenge_type: str
 
 
 class TraceStep(TypedDict):

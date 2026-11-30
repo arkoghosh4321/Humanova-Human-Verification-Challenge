@@ -29,6 +29,9 @@ class DecisionOut(BaseModel):
     spoof: dict | None = None
     rules: list[RuleOut]
     explanation: str
+    explanation_source: Literal["llm", "template"] = "template"
+    explanation_template: str | None = None
+    explanation_model: str | None = None
     policy_version: str
     decided_at: datetime
 

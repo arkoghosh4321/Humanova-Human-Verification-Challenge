@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api import challenges, events, monitoring, sessions, verification
 from app.config import get_settings
 from app.database.connection import init_db
+from app.llm.client import llm_status
 
 
 @asynccontextmanager
@@ -35,7 +36,7 @@ api.include_router(monitoring.router)
 
 @api.get("/health", tags=["health"])
 def health() -> dict:
-    return {"status": "ok"}
+    return {"status": "ok", "llm": llm_status()}
 
 
 app.include_router(api)

@@ -11,7 +11,7 @@ export function PresencePanel() {
   const count = f?.faceCount
   const tone = count === 1 ? 'pass' : count === 0 ? 'warn' : count ? 'fail' : 'ink'
   return (
-    <Panel title="Presence" aside={delegate ? `${delegate} delegate` : 'offline'}>
+    <Panel title="Presence" aside={delegate ? 'on-device' : 'offline'}>
       <div className="grid grid-cols-3 gap-4">
         <Readout label="Faces" value={count === undefined ? '—' : String(count)} tone={tone} />
         <Readout label="Inference" value={fmt(f?.latencyMs)} unit="ms" />
@@ -46,7 +46,7 @@ export function SpoofPanel() {
         <Sparkline values={hist} min={0} max={1} threshold={0.5} color={tone === 'fail' ? 'var(--color-fail)' : 'var(--color-pass)'} />
       </div>
       <p className="mt-2 font-mono text-[10px] leading-relaxed text-ink-mute">
-        MiniFASNetV2-SE · INT8 · on-device · <span className="text-warn">advisory</span> — flags for review, cannot reject on its own until calibrated.
+        Runs on this device · <span className="text-warn">advisory</span> — flags for review, cannot reject on its own until calibrated.
       </p>
     </Panel>
   )

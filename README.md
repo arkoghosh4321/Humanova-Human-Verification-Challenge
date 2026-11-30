@@ -38,6 +38,20 @@ Tests: `cd backend; .\.venv\Scripts\python -m pytest -q` and `cd frontend; npm r
 
 If the backend is unreachable, the console falls back to local rules and labels the result provisional.
 
+## Optional: Gemini in the agent
+
+Put `HG_GEMINI_API_KEY=<key>` in `backend/.env` and restart the backend. Then:
+
+- **Planning:** when several next steps are permitted, Gemini chooses one (and the challenge type), with a reason.
+  Situations with a single safe action (open challenge, tampering, budget or session exhausted) never reach the LLM.
+  Every choice is validated against the permitted list; anything else falls back to the rule-based planner.
+- **Explanations:** Gemini words the decision explanation. The status is fixed beforehand by the policy engine;
+  text that names a different status is rejected and the deterministic template is used. Both versions are stored.
+- **Privacy:** Gemini receives structured evidence only (challenge names, pass/fail, quality, scores) — no images,
+  audio, session IDs or credentials.
+
+Without a key, or when Gemini is slow or unavailable, everything runs on deterministic rules.
+
 ## Known limits
 
 - No anti-spoofing model yet (Milestone 4) — decisions state this explicitly (rule R3).

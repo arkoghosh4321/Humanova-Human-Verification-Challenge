@@ -1,6 +1,7 @@
 import { motion } from 'motion/react'
 import { Link } from 'react-router-dom'
 import { ChallengeGlyph } from '../components/ChallengeGlyph'
+import { ExplanationSource } from '../components/ExplanationSource'
 import { ease, Reveal, SectionLabel } from '../components/ui'
 import { CHALLENGE_META, type ProvisionalStatus } from '../challenges/challengeTypes'
 import { EVENT_LABEL } from '../proctoring/proctorController'
@@ -70,6 +71,7 @@ export default function Report() {
         <h1 className={`mt-8 font-mono text-[clamp(2.4rem,6vw,4.6rem)] leading-none tracking-[0.02em] ${s.c}`}>{d.status}</h1>
         <p className="mt-3 font-serif text-2xl italic text-ink-dim">{s.meaning}</p>
         <p className="mt-8 max-w-3xl text-[16px] leading-relaxed text-ink-dim">{d.explanation}</p>
+        <ExplanationSource d={d} />
         <div className="mt-6 flex flex-wrap gap-x-8 gap-y-2 font-mono text-[11px] text-ink-mute">
           <span>started {fmtTime(report.createdAt)}</span>
           <span>decided {fmtTime(report.decidedAt)}</span>

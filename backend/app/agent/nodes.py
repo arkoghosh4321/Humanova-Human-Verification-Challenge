@@ -1,20 +1,26 @@
 """LangGraph nodes: observe → evaluate → analyze → plan → (execute | decide → explain | hold).
 
-The planner here is rule-based (as the design doc recommends for the MVP).
-It is isolated in `rule_based_plan` so an LLM planner can replace it later —
-any replacement must still return one of PERMITTED_ACTIONS, and the decision
-itself always comes from the deterministic policy engine.
+Planning is layered: hard constraints (options.hard_constraint) are always
+rule-decided; otherwise an optional LLM (Gemini) may choose among the
+rule-permitted options, validated by a guard, with `rule_based_plan` as the
+fallback. The decision itself always comes from the deterministic policy engine.
 """
 
+import re
 import secrets
 
 from langchain_core.runnables import RunnableConfig
 from sqlalchemy.orm import Session
 
 from app.agent import tools
+from app.agent.options import candidate_options, hard_constraint, match_option
 from app.agent.state import PERMITTED_ACTIONS, AgentState, Assessment, Plan, ResultView
+from app.config import get_settings
 from app.database.models import VerificationSession
 from app.engine.policy_engine import Policy
+from app.llm.client import LLMError
+from app.llm.explainer import llm_explain
+from app.llm.planner import llm_choose
 
 TITLES = {
     "blink_twice": "Blink twice", "turn_left": "Turn left", "turn_right": "Turn right",
@@ -31,6 +37,11 @@ def _ctx(config: RunnableConfig) -> tuple[Session, VerificationSession, Policy]:
 
 def _step(node: str, message: str) -> dict:
     return {"trace": [{"node": node, "message": message}]}
+
+
+def _public(err: Exception) -> str:
+    """Error text for the user-visible trace: no vendor/model names (they stay in the stored decision for audit)."""
+    return re.sub(r"\bgemini-[\w.\-]+", "AI model", str(err), flags=re.IGNORECASE)
 
 
 # ── observe ───────────────────────────────────────────────────
@@ -175,10 +186,32 @@ def rule_based_plan(state: AgentState, policy: Policy) -> Plan:
 
 def plan(state: AgentState, config: RunnableConfig) -> dict:
     _, _, policy = _ctx(config)
-    p = rule_based_plan(state, policy)
-    if p.get("action") not in PERMITTED_ACTIONS:  # guard for future non-deterministic planners
+    llm = config["configurable"].get("llm")
+    rules_plan = rule_based_plan(state, policy)
+    p: Plan = rules_plan
+    trace: list[dict] = []
+
+    # Single-safe-action situations are never delegated to the LLM.
+    if llm is not None and get_settings().llm_planner and hard_constraint(state, policy) is None:
+        options = candidate_options(state, policy)
+        recommended = match_option(options, rules_plan)
+        if len(options) > 1:
+            try:
+                p, why = llm_choose(llm, state, policy, options, recommended)
+                chosen = next(o for o in options if o["plan"]["action"] == p["action"] and o["plan"].get("category") == p.get("category") and o["plan"].get("purpose") == p.get("purpose"))
+                agree = recommended is not None and chosen["id"] == recommended["id"]
+                trace.append({"node": "llm", "message": f"AI chose “{chosen['summary']}”"
+                              + (f" → {TITLES.get(p['challenge_type'], p['challenge_type'])}" if p.get("challenge_type") else "")
+                              + f" ({'agrees with' if agree else 'differs from'} rules): {why}"})
+                trace.append({"node": "guard", "message": f"Choice validated against {len(options)} permitted option(s)"})
+            except LLMError as e:
+                p = rules_plan
+                trace.append({"node": "guard", "message": f"AI output rejected or unavailable ({_public(e)}) — using rule-based plan"})
+
+    if p.get("action") not in PERMITTED_ACTIONS:  # final guard, whatever produced the plan
         p = {"action": "decide", "rationale": "Planner proposed a non-permitted action — failing safe to decision"}
-    return {"plan": p, **_step("plan", f"{p['action']} — {p['rationale']}")}
+    trace.append({"node": "plan", "message": f"{p['action']} — {p['rationale']}"})
+    return {"plan": p, "trace": trace}
 
 
 # ── execute ───────────────────────────────────────────────────
@@ -189,6 +222,7 @@ def execute(state: AgentState, config: RunnableConfig) -> dict:
         db, session, policy,
         category=p["category"], purpose=p["purpose"], rationale=p["rationale"],
         exclude_types=p.get("exclude_types"), guidance=p.get("guidance"),
+        challenge_type=p.get("challenge_type"),
     )
     return {
         "challenge": tools.serialize_challenge(challenge, nonce),
@@ -242,6 +276,17 @@ def explain(state: AgentState, config: RunnableConfig) -> dict:
     db, session, policy = _ctx(config)
     inp, d = state["pending_decision"]
     results = [{"type": r.challenge_type, "category": r.category, "passed": r.passed, "failure_reason": r.failure_reason} for r in inp.results]
-    text = build_explanation(d, results)  # type: ignore[arg-type]
-    payload = tools.record_decision(db, session, inp, d, text, policy)
-    return {"decision": payload, **_step("explain", "Explanation generated from rule outcomes (deterministic template)")}
+    template = build_explanation(d, results)  # type: ignore[arg-type]
+    text, source, note = template, "template", "Explanation generated from rule outcomes (deterministic template)"
+
+    llm = config["configurable"].get("llm")
+    if llm is not None and get_settings().llm_explanations:
+        try:
+            text = llm_explain(llm, d, inp)
+            source, note = "llm", f"Explanation written by AI; status {d.status} fixed by the policy engine"
+        except LLMError as e:
+            note = f"AI explanation rejected or unavailable ({_public(e)}) — using deterministic template"
+
+    payload = tools.record_decision(db, session, inp, d, text, policy, template=template, source=source,
+                                    model=llm.model if source == "llm" else None)
+    return {"decision": payload, **_step("explain", note)}

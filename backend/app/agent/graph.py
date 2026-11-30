@@ -4,6 +4,9 @@ One invocation = one bounded agent step. Every path ends at END after at most
 seven nodes, so there are no open-ended loops; the "loop" across challenges
 happens one HTTP request at a time, with all state re-read from the database.
 
+    plan = hard constraints (rules) → else optional LLM pick among permitted
+           options → guard → rule-based fallback
+
     START → observe → evaluate → analyze → plan ─┬→ execute ──────────→ END
                                                  ├→ hold ─────────────→ END
                                                  └→ decide → explain ─→ END
@@ -19,6 +22,7 @@ from app.agent.routing import route_after_plan
 from app.agent.state import AgentState
 from app.database.models import VerificationSession
 from app.engine.policy_engine import DEFAULT_POLICY, Policy
+from app.llm.client import LLMClient, get_llm
 
 
 @lru_cache
@@ -38,11 +42,19 @@ def build_graph():
     return g.compile()
 
 
-def run_agent_step(db: Session, session: VerificationSession, *, force_decision: bool = False, policy: Policy = DEFAULT_POLICY) -> AgentState:
+_DEFAULT = object()
+
+
+def run_agent_step(
+    db: Session, session: VerificationSession, *, force_decision: bool = False,
+    policy: Policy = DEFAULT_POLICY, llm: "LLMClient | None | object" = _DEFAULT,
+) -> AgentState:
+    """`llm` defaults to the configured Gemini client (None when no API key is set)."""
     graph = build_graph()
+    client = get_llm() if llm is _DEFAULT else llm
     state: AgentState = graph.invoke(
         {"session_id": session.id, "force_decision": force_decision, "trace": []},
-        config={"configurable": {"db": db, "session": session, "policy": policy}, "recursion_limit": 12},
+        config={"configurable": {"db": db, "session": session, "policy": policy, "llm": client}, "recursion_limit": 12},
     )
     db.commit()
     return state

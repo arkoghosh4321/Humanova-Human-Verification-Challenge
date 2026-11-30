@@ -11,6 +11,9 @@ const NODE_TONE: Record<string, string> = {
   evaluate: 'text-ink-dim border-line-strong',
   analyze: 'text-warn border-warn/40',
   plan: 'text-ember border-ember/50',
+  // LLM suggestion and the guard that validates it
+  llm: 'text-ink border-ember/60 bg-ember-soft',
+  guard: 'text-pass border-pass/40',
   execute: 'text-pass border-pass/40',
   decide: 'text-ink border-ink/40',
   explain: 'text-ink-dim border-line-strong',
@@ -49,6 +52,7 @@ export function AgentActivity() {
 
   const lastStep = trace.filter((t) => t.step === steps)
   const visited = new Set(lastStep.map((t) => t.node))
+  const aiActive = trace.some((t) => t.node === 'llm')
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
@@ -62,14 +66,18 @@ export function AgentActivity() {
   return (
     <Panel
       title="Agent activity"
-      aside={mode === 'server' ? <span className="text-pass">LangGraph · server</span> : mode === 'local' ? <span className="text-warn">local fallback</span> : 'idle'}
+      aside={mode === 'server'
+        ? <span className="text-pass">{aiActive ? <>agent + <span className="text-ember">AI</span></> : 'rule-based agent'} · server</span>
+        : mode === 'local' ? <span className="text-warn">local fallback</span> : 'idle'}
     >
       <GraphStrip visited={visited} thinking={thinking} />
       <div ref={listRef} className="mt-3 h-[300px] space-y-4 overflow-y-auto pr-1">
         {trace.length === 0 && (
           <p className="text-[13px] leading-relaxed text-ink-mute">
             When a sequence starts, each agent step appears here: what it observed, what evidence is missing, which
-            permitted action it chose and why. The agent never makes the decision — it can only ask the policy engine for one.
+            permitted action it chose and why. When AI assistance is on, an <span className="text-ember">ai</span> line shows its
+            choice and a <span className="text-pass">guard</span> line shows it was validated. Neither can make the decision —
+            only the policy engine can.
           </p>
         )}
         <AnimatePresence initial={false}>
@@ -82,7 +90,7 @@ export function AgentActivity() {
               <ul className="space-y-1">
                 {entries.map((e) => (
                   <li key={e.id} className="grid grid-cols-[72px_1fr] items-start gap-2 text-[12.5px] leading-snug">
-                    <span className={`justify-self-start rounded border px-1.5 py-px font-mono text-[9.5px] uppercase tracking-[0.1em] ${NODE_TONE[e.node] ?? 'text-ink-dim border-line'}`}>{e.node}</span>
+                    <span className={`justify-self-start rounded border px-1.5 py-px font-mono text-[9.5px] uppercase tracking-[0.1em] ${NODE_TONE[e.node] ?? 'text-ink-dim border-line'}`}>{e.node === 'llm' ? 'ai' : e.node}</span>
                     <span className={e.node === 'plan' ? 'text-ink' : 'text-ink-dim'}>{e.message}</span>
                   </li>
                 ))}

@@ -21,6 +21,9 @@ interface DecisionWire {
   spoof: { frames: number; attack_score: number; attack_frame_ratio: number; min_real: number } | null
   rules: Decision['rules']
   explanation: string
+  explanation_source?: 'llm' | 'template'
+  explanation_model?: string | null
+  explanation_template?: string | null
   policy_version: string
   decided_at: string
 }
@@ -156,6 +159,9 @@ export const toDecision = (d: DecisionWire): Decision => ({
   spoof: d.spoof && { frames: d.spoof.frames, attackScore: d.spoof.attack_score, attackFrameRatio: d.spoof.attack_frame_ratio, minReal: d.spoof.min_real },
   source: 'server',
   policyVersion: d.policy_version,
+  explanationSource: d.explanation_source ?? 'template',
+  explanationModel: d.explanation_model ?? null,
+  explanationTemplate: d.explanation_template ?? null,
 })
 
 const toDirective = (s: AgentStepWire): Directive =>

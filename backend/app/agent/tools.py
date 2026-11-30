@@ -117,9 +117,11 @@ def generate_challenge(
     rationale: str,
     exclude_types: list[str] | None = None,
     guidance: str | None = None,
+    challenge_type: str | None = None,
 ) -> tuple[Challenge, str]:
     pool = [t for t in TYPES_BY_CATEGORY[category] if t not in (exclude_types or [])] or TYPES_BY_CATEGORY[category]
-    ctype = secrets.choice(pool)
+    # A planner-chosen type is honoured only if it is in the permitted pool.
+    ctype = challenge_type if challenge_type in pool else secrets.choice(pool)
     params: dict = {"purpose": purpose, "timeout_ms": DEFAULT_TIMEOUT_MS}
     if guidance:
         params["guidance"] = guidance
@@ -196,7 +198,10 @@ def submit_for_decision(inp: DecisionInput) -> Decision:
     return decide(inp)
 
 
-def record_decision(db: Session, session: VerificationSession, inp: DecisionInput, decision: Decision, explanation: str, policy: Policy) -> dict:
+def record_decision(
+    db: Session, session: VerificationSession, inp: DecisionInput, decision: Decision, explanation: str, policy: Policy,
+    *, template: str | None = None, source: str = "template", model: str | None = None,
+) -> dict:
     now = utcnow()
     payload = {
         "status": decision.status,
@@ -208,6 +213,10 @@ def record_decision(db: Session, session: VerificationSession, inp: DecisionInpu
         "spoof": inp.spoof_output,
         "rules": [{"rule": r.rule, "title": r.title, "outcome": r.outcome, "detail": r.detail} for r in decision.rules],
         "explanation": explanation,
+        # Provenance: who wrote the text, and the deterministic version kept for audit.
+        "explanation_source": source,
+        "explanation_template": template or explanation,
+        "explanation_model": model,
         "policy_version": policy.version,
         "decided_at": now.isoformat(),
     }

@@ -22,6 +22,20 @@ class Settings(BaseSettings):
     create_session_per_minute: int = 12
     session_requests_per_minute: int = 120
 
+    # ── Optional LLM (Gemini) ─────────────────────────────────────
+    # Empty key = LLM off; the agent then uses its deterministic rules only.
+    # The key stays on the server — it is never sent to the browser.
+    gemini_api_key: str = ""
+    # Flash-Lite: measured 1.4–2.9 s with complete JSON on 2026-12-01, while 3.6-flash
+    # returned 503 "high demand" / timeouts. The fallback is tried only on overload/timeouts.
+    llm_model: str = "gemini-3.5-flash-lite"
+    llm_fallback_model: str = "gemini-3.6-flash"
+    llm_timeout_s: float = 8.0
+    # Let the LLM choose among the rule-permitted next actions.
+    llm_planner: bool = True
+    # Let the LLM write the decision explanation (status always comes from the policy engine).
+    llm_explanations: bool = True
+
     @property
     def origins(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

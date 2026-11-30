@@ -96,7 +96,7 @@ export function useVisionSession(videoRef: RefObject<HTMLVideoElement | null>, c
       const track = stream.getVideoTracks()[0]?.getSettings()
       s.setCamera('live')
       s.setModel('ready', loaded.delegate)
-      s.log('pass', 'vision', `Camera live · ${track?.width ?? '?'}×${track?.height ?? '?'} · face model on ${loaded.delegate}`)
+      s.log('pass', 'vision', `Camera live · ${track?.width ?? '?'}×${track?.height ?? '?'} · face tracking on-device`)
 
       const engine = new VisionEngine(video, canvas, loaded.landmarker)
       engine.overlay.showMesh = useVerification.getState().showMesh
@@ -111,7 +111,7 @@ export function useVisionSession(videoRef: RefObject<HTMLVideoElement | null>, c
         .then(() => {
           const st = useVerification.getState()
           st.setSpoofModel('ready')
-          st.log('pass', 'vision', 'Anti-spoof model ready · MiniFASNetV2-SE INT8 · WASM')
+          st.log('pass', 'vision', 'Anti-spoof model ready · on-device')
           engine.subscribe(spoof.onFrame)
           spoof.subscribe((sample) => useVerification.getState().pushSpoof(sample))
           let reported = false
