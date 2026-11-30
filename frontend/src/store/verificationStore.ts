@@ -1,12 +1,19 @@
 import { create } from 'zustand'
-import type { ChallengeResult, ChallengeSpec, ProvisionalStatus } from '../challenges/challengeTypes'
+import type { ChallengeResult, ChallengeSpec, Decision, TraceStep } from '../challenges/challengeTypes'
 import { randomId } from '../challenges/random'
 import type { Delegate } from '../vision/faceLandmarker'
 import type { FrameAnalysis } from '../vision/types'
 
 export type CameraState = 'idle' | 'requesting' | 'live' | 'error'
 export type ModelState = 'idle' | 'loading' | 'ready' | 'error'
-export type RunPhase = 'idle' | 'countdown' | 'active' | 'paused' | 'review' | 'complete'
+export type RunPhase = 'idle' | 'thinking' | 'countdown' | 'active' | 'paused' | 'review' | 'complete'
+
+export interface TraceEntry extends TraceStep {
+  id: string
+  /** Which agent invocation produced this line. */
+  step: number
+  t: number
+}
 
 export type LogLevel = 'info' | 'pass' | 'warn' | 'fail' | 'agent'
 export interface LogEvent {
@@ -19,15 +26,17 @@ export interface LogEvent {
 
 export interface RunState {
   phase: RunPhase
+  mode: 'server' | 'local' | null
+  sessionId: string | null
   sequence: ChallengeSpec[]
   index: number
   results: ChallengeResult[]
   progress: number
   countdown: number
   pausedReason: string | null
-  retriesUsed: number
-  status: ProvisionalStatus | null
-  statusReason: string | null
+  decision: Decision | null
+  trace: TraceEntry[]
+  agentSteps: number
 }
 
 const HISTORY = 90
@@ -56,21 +65,24 @@ interface VerificationStore {
   pushFrame: (f: FrameAnalysis) => void
   toggleMesh: () => void
   patchRun: (p: Partial<RunState>) => void
+  appendTrace: (steps: TraceStep[]) => void
   log: (level: LogLevel, source: LogEvent['source'], message: string) => void
   resetRun: () => void
 }
 
 export const initialRun: RunState = {
   phase: 'idle',
+  mode: null,
+  sessionId: null,
   sequence: [],
   index: 0,
   results: [],
   progress: 0,
   countdown: 0,
   pausedReason: null,
-  retriesUsed: 0,
-  status: null,
-  statusReason: null,
+  decision: null,
+  trace: [],
+  agentSteps: 0,
 }
 
 const push = (arr: number[], v: number) => {
@@ -106,6 +118,14 @@ export const useVerification = create<VerificationStore>((set) => ({
     })),
   toggleMesh: () => set((s) => ({ showMesh: !s.showMesh })),
   patchRun: (p) => set((s) => ({ run: { ...s.run, ...p } })),
+  appendTrace: (steps) =>
+    set((s) => {
+      if (!steps.length) return s
+      const step = s.run.agentSteps + 1
+      const t = Date.now()
+      const entries = steps.map((x) => ({ ...x, id: randomId('t'), step, t }))
+      return { run: { ...s.run, agentSteps: step, trace: [...s.run.trace, ...entries].slice(-160) } }
+    }),
   log: (level, source, message) =>
     set((s) => ({
       events: [{ id: randomId('e'), t: Date.now(), level, source, message }, ...s.events].slice(0, 80),

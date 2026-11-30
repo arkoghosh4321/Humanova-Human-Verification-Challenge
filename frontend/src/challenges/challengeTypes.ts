@@ -21,7 +21,50 @@ export interface ChallengeSpec {
   category: ChallengeCategory
   timeoutMs: number
   params?: FollowDotParams
+  /** One-time value from the server; echoed back with the evidence. */
+  nonce?: string | null
+  purpose?: 'required' | 'retry' | 'confirmation'
+  /** Why the agent chose this challenge. */
+  rationale?: string
+  /** User-facing advice attached by the agent (e.g. after a low-quality failure). */
+  guidance?: string
 }
+
+export interface TraceStep {
+  node: string
+  message: string
+}
+
+export interface DecisionRule {
+  rule: string
+  title: string
+  outcome: 'pass' | 'warn' | 'fail' | 'skip'
+  detail: string
+}
+
+export interface Decision {
+  status: ProvisionalStatus
+  explanation: string
+  rules: DecisionRule[]
+  /** Display-only, uncalibrated. */
+  riskScore: number | null
+  satisfied: string[]
+  missing: string[]
+  /** 'server' = deterministic policy engine; 'local' = offline fallback rules. */
+  source: 'server' | 'local'
+  policyVersion?: string
+}
+
+export interface ServerVerdict {
+  passed: boolean
+  reason: string | null
+  integrityViolation: boolean
+  marginal: boolean
+}
+
+export type Directive =
+  | { kind: 'challenge'; spec: ChallengeSpec; trace: TraceStep[] }
+  | { kind: 'decision'; decision: Decision; trace: TraceStep[] }
 
 export interface ChallengeResult {
   id: string
@@ -33,6 +76,8 @@ export interface ChallengeResult {
   qualityScore: number
   failureReason?: string
   evidence: Record<string, number>
+  /** The server's re-validation — authoritative over `passed` when present. */
+  server?: ServerVerdict
 }
 
 /** Mirrors the decision statuses defined for the Risk & Decision Engine (M5). */

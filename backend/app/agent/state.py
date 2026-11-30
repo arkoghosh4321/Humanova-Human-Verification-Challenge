@@ -1,5 +1,5 @@
 import operator
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
 Action = Literal["issue_challenge", "decide", "hold"]
 
@@ -63,5 +63,7 @@ class AgentState(TypedDict, total=False):
     plan: Plan
     challenge: dict | None
     decision: dict | None
+    # (DecisionInput, Decision) handed from decide → explain; never returned to clients.
+    pending_decision: Any
     # Append-only reasoning trace — every node adds to it.
     trace: Annotated[list[TraceStep], operator.add]

@@ -1,5 +1,6 @@
 import { motion } from 'motion/react'
 import { useRef } from 'react'
+import { AgentActivity } from '../components/console/AgentActivity'
 import { CameraStage } from '../components/console/CameraStage'
 import { ChallengePanel } from '../components/console/ChallengePanel'
 import { EventLog } from '../components/console/EventLog'
@@ -23,7 +24,7 @@ function SessionBar({ onStop }: { onStop: () => void }) {
       <div>
         <div className="kicker">Verification console</div>
         <h1 className="mt-2 text-[clamp(1.8rem,3.4vw,2.8rem)] font-light leading-none tracking-[-0.035em]">
-          Live <span className="font-serif italic text-ember">perception</span> layer
+          Agentic <span className="font-serif italic text-ember">verification</span>
         </h1>
       </div>
       <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
@@ -61,7 +62,7 @@ export default function Verification() {
             <CameraStage videoRef={videoRef} canvasRef={canvasRef} runnerRef={runnerRef} onStart={start} />
           </motion.div>
           <motion.div {...stagger(2)}>
-            <ChallengePanel canRun={live} onRun={() => runnerRef.current?.start()} />
+            <ChallengePanel canRun={live} onRun={() => void runnerRef.current?.start()} />
           </motion.div>
         </div>
 
@@ -73,9 +74,10 @@ export default function Verification() {
         </div>
       </div>
 
-      <motion.div {...stagger(6)} className="mt-4">
-        <EventLog />
-      </motion.div>
+      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+        <motion.div {...stagger(6)}><AgentActivity /></motion.div>
+        <motion.div {...stagger(7)}><EventLog /></motion.div>
+      </div>
     </div>
   )
 }

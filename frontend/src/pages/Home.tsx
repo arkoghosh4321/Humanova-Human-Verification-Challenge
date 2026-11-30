@@ -352,9 +352,9 @@ function Limits() {
 
 const MILESTONES = [
   { n: 'M1', t: 'Computer-vision prototype', d: 'Webcam, landmarks, face count, head pose, blink analysis', s: 'live' },
-  { n: 'M2', t: 'Verification engine', d: 'Challenge generator, validators, FastAPI sessions', s: 'partial' },
-  { n: 'M3', t: 'Agentic intelligence', d: 'LangGraph state, tools, adaptive selection, decision engine', s: 'next' },
-  { n: 'M4', t: 'Anti-spoofing & polish', d: 'ONNX model, attack experiments, APCER / BPCER, deploy', s: 'planned' },
+  { n: 'M2', t: 'Verification engine', d: 'Challenge generator, validators, FastAPI sessions', s: 'live' },
+  { n: 'M3', t: 'Agentic intelligence', d: 'LangGraph state, tools, adaptive selection, decision engine', s: 'live' },
+  { n: 'M4', t: 'Anti-spoofing & polish', d: 'ONNX model, attack experiments, APCER / BPCER, deploy', s: 'next' },
 ] as const
 
 function Roadmap() {

@@ -1,56 +1,31 @@
+import { NetworkError } from '../services/api'
 import { useVerification } from '../store/verificationStore'
 import type { FrameAnalysis } from '../vision/types'
 import type { VisionEngine } from '../vision/visionEngine'
-import { CATEGORY_POOL, CHALLENGE_META, type ChallengeCategory, type ChallengeResult, type ChallengeSpec, type ChallengeType, type ProvisionalStatus } from './challengeTypes'
-import { createValidator, dotPosition, followDuration, type ChallengeValidator } from './challengeValidator'
-import { pick, randomFloat, randomId, shuffle } from './random'
+import { CHALLENGE_META, type ChallengeResult, type ChallengeSpec, type Directive } from './challengeTypes'
+import { createValidator, dotPosition, type ChallengeValidator } from './challengeValidator'
+import { connectPlanner, LocalPlanner, type Planner } from './planner'
 
 const COUNTDOWN_MS = 2400
 const REVIEW_MS = 1100
-const DEFAULT_TIMEOUT_MS = 8000
-const MAX_RETRIES = 2
-
-function makeSpec(type: ChallengeType): ChallengeSpec {
-  const category = CHALLENGE_META[type].category
-  if (type === 'follow_dot') {
-    // Alternate sides with randomised amplitude so the path cannot be pre-recorded.
-    const s = randomFloat() < 0.5 ? -1 : 1
-    const amp = () => 0.6 + 0.4 * randomFloat()
-    const params = { waypoints: [0, s * amp(), -s * amp(), s * amp()], segmentMs: 1300 }
-    return { id: randomId('c_'), type, category, params, timeoutMs: followDuration(params) + 1500 }
-  }
-  return { id: randomId('c_'), type, category, timeoutMs: DEFAULT_TIMEOUT_MS }
-}
-
-/** MVP sequence from the design doc: one head movement, one blink, one follow-target — in random order. */
-function buildSequence(): ChallengeSpec[] {
-  return shuffle<ChallengeType>([pick(CATEGORY_POOL.head), 'blink_twice', 'follow_dot']).map(makeSpec)
-}
-
-function substituteFor(failed: ChallengeSpec): ChallengeSpec {
-  const pool = CATEGORY_POOL[failed.category]
-  const others = pool.filter((t) => t !== failed.type)
-  return makeSpec(others.length ? pick(others) : failed.type)
-}
 
 /**
- * Local challenge orchestrator. Every transition is driven by camera-frame
- * timestamps, and time only accrues while exactly one face is visible.
- *
- * NOTE: sequencing and retry choice here are deterministic rules. In Milestone 3
- * the LangGraph agent on the backend takes over "what next", and the policy
- * engine takes over the final status — this class then becomes a pure executor.
+ * Executes challenges chosen by a Planner (the backend agent, or local fallback).
+ * It never decides what to ask or what the outcome is — it measures, reports, and
+ * waits for the next directive. Time accrues only while exactly one face is visible.
  */
 export class ChallengeRunner {
   private unsub: (() => void) | null = null
+  private planner: Planner | null = null
   private validator: ChallengeValidator | null = null
+  private pending: Directive | null = null
   private activeElapsed = 0
   private lastT = 0
   private phaseEndsAt = 0
   private qualitySum = 0
   private qualityN = 0
   private lastPatch = 0
-  private requiredCategories: ChallengeCategory[] = []
+  private generation = 0
   private readonly engine: VisionEngine
 
   constructor(engine: VisionEngine) {
@@ -66,21 +41,39 @@ export class ChallengeRunner {
     return sequence[index]
   }
 
-  start() {
+  async start() {
     this.cancel()
-    const sequence = buildSequence()
-    this.requiredCategories = sequence.map((s) => s.category)
+    const gen = ++this.generation
     this.store.resetRun()
-    this.store.patchRun({ phase: 'countdown', sequence, index: 0 })
-    this.phaseEndsAt = performance.now() + COUNTDOWN_MS
-    this.store.log('info', 'session', `Challenge sequence generated · ${sequence.map((s) => CHALLENGE_META[s.type].title).join(' → ')}`)
-    this.unsub = this.engine.subscribe(this.onFrame)
+    this.store.patchRun({ phase: 'thinking' })
+    this.store.log('info', 'session', 'Opening verification session')
+
+    const { planner, fallbackReason } = await connectPlanner()
+    if (gen !== this.generation) return
+    this.planner = planner
+    this.store.patchRun({ mode: planner.mode, sessionId: planner.sessionId })
+    if (fallbackReason) {
+      this.store.log('warn', 'session', `Backend unavailable (${fallbackReason}) — running offline with local rules`)
+    } else {
+      this.store.log('pass', 'session', `Server session ${planner.sessionId.slice(0, 8)}… opened · agent online`)
+    }
+
+    try {
+      const first = await planner.begin()
+      if (gen !== this.generation) return
+      this.unsub = this.engine.subscribe(this.onFrame)
+      this.apply(first, performance.now())
+    } catch (err) {
+      this.fail(err)
+    }
   }
 
   cancel() {
+    this.generation++
     this.unsub?.()
     this.unsub = null
     this.validator = null
+    this.pending = null
   }
 
   /** Target position for the follow-dot overlay, or null when not applicable. */
@@ -91,11 +84,75 @@ export class ChallengeRunner {
     return dotPosition(spec.params, this.activeElapsed)
   }
 
+  // ── Directive handling ─────────────────────────────────────
+  private apply(d: Directive, now: number) {
+    this.store.appendTrace(d.trace)
+    if (d.kind === 'decision') {
+      const { status, source } = d.decision
+      this.store.patchRun({ phase: 'complete', decision: d.decision, progress: 0 })
+      this.store.log(status === 'PASS_CHECKS' ? 'pass' : status === 'ESCALATE' ? 'fail' : 'warn', 'policy', `${source === 'server' ? 'Policy engine' : 'Local rules'} → ${status}`)
+      this.cancel()
+      return
+    }
+    const run = this.store.run
+    const sequence = [...run.sequence, d.spec]
+    this.store.patchRun({ phase: 'countdown', sequence, index: sequence.length - 1, progress: 0 })
+    this.phaseEndsAt = now + COUNTDOWN_MS
+    if (d.spec.purpose && d.spec.purpose !== 'required') {
+      this.store.log('agent', 'policy', `Agent issued ${d.spec.purpose}: ${CHALLENGE_META[d.spec.type].title} — ${d.spec.rationale ?? ''}`)
+    }
+  }
+
+  private fail(err: unknown) {
+    const msg = (err as Error).message
+    this.store.log('fail', 'session', `Session error: ${msg}`)
+    this.store.patchRun({
+      phase: 'complete',
+      decision: { status: 'INCONCLUSIVE', explanation: `The session could not continue: ${msg}`, rules: [], riskScore: null, satisfied: [], missing: [], source: 'local' },
+    })
+    this.cancel()
+  }
+
+  private async submit(spec: ChallengeSpec, result: ChallengeResult) {
+    const gen = this.generation
+    const planner = this.planner!
+    try {
+      const { verdict, directive } = await planner.submit(spec, result)
+      if (gen !== this.generation) return
+      if (verdict) this.applyVerdict(spec.id, verdict)
+      this.pending = directive
+    } catch (err) {
+      if (gen !== this.generation) return
+      if (err instanceof NetworkError && planner.mode === 'server') {
+        // Network interruption: keep what we have and continue offline.
+        this.store.log('warn', 'session', 'Lost connection to backend — continuing with local rules (result will be provisional)')
+        const local = new LocalPlanner(this.store.run.results)
+        this.planner = local
+        this.store.patchRun({ mode: 'local' })
+        this.pending = await local.begin()
+      } else {
+        this.fail(err)
+      }
+    }
+  }
+
+  private applyVerdict(id: string, server: NonNullable<ChallengeResult['server']>) {
+    const results = this.store.run.results.map((r) => (r.id === id ? { ...r, server } : r))
+    this.store.patchRun({ results })
+    const r = results.find((x) => x.id === id)
+    if (!r) return
+    const title = CHALLENGE_META[r.type].title
+    if (server.integrityViolation) this.store.log('fail', 'policy', `Server rejected ${title} evidence: ${server.reason}`)
+    else if (server.passed !== r.passed) this.store.log('warn', 'policy', `Server overruled client on ${title}: ${server.passed ? 'satisfied' : server.reason}`)
+    else if (server.marginal) this.store.log('agent', 'policy', `Server confirmed ${title}, but only marginally`)
+  }
+
+  // ── Frame loop ─────────────────────────────────────────────
   private onFrame = (f: FrameAnalysis) => {
     const { phase } = this.store.run
     if (phase === 'countdown') return this.tickCountdown(f)
     if (phase === 'active' || phase === 'paused') return this.tickActive(f)
-    if (phase === 'review') return this.tickReview(f)
+    if (phase === 'review' || phase === 'thinking') return this.tickReview(f)
   }
 
   private tickCountdown(f: FrameAnalysis) {
@@ -124,15 +181,18 @@ export class ChallengeRunner {
     if (f.faceCount !== 1) {
       this.lastT = f.timestamp
       if (phase !== 'paused') {
-        const reason = f.faceCount === 0 ? 'No face in view' : 'Multiple faces in view'
+        const multiple = f.faceCount > 1
+        const reason = multiple ? 'Multiple faces in view' : 'No face in view'
         this.store.patchRun({ phase: 'paused', pausedReason: reason })
         this.store.log('warn', 'challenge', `Paused · ${reason}`)
+        this.planner?.report(multiple ? 'multiple_faces' : 'face_lost', { challenge: spec.type, faces: f.faceCount })
       }
       return
     }
     if (phase === 'paused') {
       this.store.patchRun({ phase: 'active', pausedReason: null })
       this.store.log('info', 'challenge', 'Resumed · single face re-acquired')
+      this.planner?.report('challenge_resumed', { challenge: spec.type })
     }
 
     this.activeElapsed += f.timestamp - this.lastT
@@ -161,53 +221,25 @@ export class ChallengeRunner {
       failureReason: outcome.failureReason,
       evidence: outcome.evidence,
     }
-    const run = this.store.run
     const title = CHALLENGE_META[spec.type].title
-    let sequence = run.sequence
-    let retriesUsed = run.retriesUsed
+    this.store.log(result.passed ? 'pass' : 'fail', 'challenge', result.passed
+      ? `${title} measured in ${(result.durationMs / 1000).toFixed(1)}s — sending evidence summary`
+      : `${title} not met locally · ${result.failureReason}`)
 
-    if (result.passed) {
-      this.store.log('pass', 'challenge', `${title} satisfied in ${(result.durationMs / 1000).toFixed(1)}s`)
-    } else {
-      this.store.log('fail', 'challenge', `${title} not satisfied · ${result.failureReason}`)
-      if (retriesUsed < MAX_RETRIES) {
-        const sub = substituteFor(spec)
-        sequence = [...sequence, sub]
-        retriesUsed++
-        this.store.log('agent', 'policy', `Retry ${retriesUsed}/${MAX_RETRIES} · issuing substitute "${CHALLENGE_META[sub.type].title}" for ${spec.category} evidence`)
-      }
-    }
-
-    this.store.patchRun({ phase: 'review', results: [...run.results, result], sequence, retriesUsed, progress: result.passed ? 1 : run.progress })
+    this.store.patchRun({ phase: 'review', results: [...this.store.run.results, result], progress: result.passed ? 1 : this.store.run.progress })
     this.phaseEndsAt = now + REVIEW_MS
+    this.pending = null
+    void this.submit(spec, result)
   }
 
   private tickReview(f: FrameAnalysis) {
     if (f.timestamp < this.phaseEndsAt) return
-    const run = this.store.run
-    if (run.index + 1 < run.sequence.length) {
-      this.store.patchRun({ phase: 'countdown', index: run.index + 1, progress: 0 })
-      this.phaseEndsAt = f.timestamp + COUNTDOWN_MS
+    if (!this.pending) {
+      if (this.store.run.phase !== 'thinking') this.store.patchRun({ phase: 'thinking' })
       return
     }
-    const { status, reason } = this.assess(run.results)
-    this.store.patchRun({ phase: 'complete', status, statusReason: reason })
-    this.store.log(status === 'PASS_CHECKS' ? 'pass' : status === 'ESCALATE' ? 'fail' : 'warn', 'policy', `Provisional status ${status} · ${reason}`)
-    this.cancel()
-  }
-
-  /** Rule-based provisional assessment. A failed category is never offset by passes elsewhere. */
-  private assess(results: ChallengeResult[]): { status: ProvisionalStatus; reason: string } {
-    const satisfied = new Set(results.filter((r) => r.passed).map((r) => r.category))
-    const missing = this.requiredCategories.filter((c) => !satisfied.has(c))
-    if (!missing.length) {
-      return { status: 'PASS_CHECKS', reason: 'All required challenge categories satisfied' }
-    }
-    const failed = results.filter((r) => !r.passed)
-    const meanQuality = failed.reduce((s, r) => s + r.qualityScore, 0) / Math.max(1, failed.length)
-    if (meanQuality < 0.5) {
-      return { status: 'INCONCLUSIVE', reason: `Capture quality too low to judge ${missing.join(', ')} evidence` }
-    }
-    return { status: 'ESCALATE', reason: `${missing.join(', ')} evidence unsatisfied after ${MAX_RETRIES} retries — route to human review` }
+    const d = this.pending
+    this.pending = null
+    this.apply(d, f.timestamp)
   }
 }

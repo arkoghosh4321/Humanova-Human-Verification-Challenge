@@ -120,7 +120,7 @@ function FaceStatusChip() {
 function QualityPrompt() {
   const issue = useVerification((s) => s.frame?.quality.issues.find((i) => i !== 'no_face' && i !== 'multiple_faces'))
   const phase = useVerification((s) => s.run.phase)
-  const busy = phase === 'active' || phase === 'countdown' || phase === 'paused'
+  const busy = phase === 'active' || phase === 'countdown' || phase === 'paused' || phase === 'thinking'
   return (
     <AnimatePresence>
       {issue && !busy && (
@@ -147,9 +147,14 @@ function ChallengeOverlay({ runnerRef }: { runnerRef: RefObject<ChallengeRunner 
         {run.phase === 'countdown' && meta && (
           <motion.div key={`cd-${run.index}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             className="pointer-events-none absolute inset-0 grid place-items-center bg-field/55 backdrop-blur-[2px]">
-            <div className="text-center">
-              <div className="kicker">Challenge {run.index + 1} of {run.sequence.length}</div>
+            <div className="max-w-lg px-6 text-center">
+              <div className="kicker">
+                Challenge {run.index + 1}
+                {spec.purpose && spec.purpose !== 'required' && <span className="text-ember"> · {spec.purpose}</span>}
+              </div>
               <div className="mt-3 text-[clamp(1.4rem,3vw,2.2rem)] font-light tracking-tight">{meta.instruction}</div>
+              {spec.guidance && <div className="mt-2 text-[13px] text-warn">{spec.guidance}</div>}
+              {spec.rationale && <div className="mt-2 font-mono text-[11px] text-ink-mute">agent: {spec.rationale}</div>}
               <AnimatePresence mode="popLayout">
                 <motion.div key={run.countdown} initial={{ scale: 1.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }} transition={{ duration: 0.4, ease }}
                   className="mt-4 font-serif text-7xl italic text-ember">{run.countdown}</motion.div>
@@ -168,6 +173,20 @@ function ChallengeOverlay({ runnerRef }: { runnerRef: RefObject<ChallengeRunner 
             <div className="mt-1.5 text-lg tracking-tight">{meta.instruction}</div>
             <div className="mt-3 h-[3px] overflow-hidden rounded-full bg-line">
               <motion.div className="h-full bg-ember" animate={{ width: `${run.progress * 100}%` }} transition={{ type: 'spring', stiffness: 200, damping: 28 }} />
+            </div>
+          </motion.div>
+        )}
+
+        {run.phase === 'thinking' && (
+          <motion.div key="thinking" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="pointer-events-none absolute inset-x-0 bottom-5 flex justify-center">
+            <div className="flex items-center gap-3 rounded-full border border-ember/40 bg-field/85 px-4 py-2 backdrop-blur">
+              <span className="flex gap-1">
+                {[0, 1, 2].map((i) => (
+                  <motion.span key={i} className="size-1.5 rounded-full bg-ember" animate={{ opacity: [0.2, 1, 0.2] }} transition={{ duration: 0.9, repeat: Infinity, delay: i * 0.15 }} />
+                ))}
+              </span>
+              <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-dim">Agent planning next step</span>
             </div>
           </motion.div>
         )}
