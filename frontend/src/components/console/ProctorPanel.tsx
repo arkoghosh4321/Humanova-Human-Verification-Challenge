@@ -3,10 +3,12 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { EVENT_LABEL } from '../../proctoring/proctorController'
 import { PROCTOR_LIMITS } from '../../proctoring/proctorEngine'
-import type { ProctorEventType } from '../../services/sessionService'
+import type { MonitoringEventType } from '../../services/sessionService'
 import { useVerification } from '../../store/verificationStore'
 import { Dot, ease } from '../ui'
 import { Panel } from './Instruments'
+
+const SEVERE: MonitoringEventType[] = ['frequent_head_movement', 'frequent_eye_movement', 'multiple_faces', 'foreign_speech', 'spoof_suspected', 'spot_check_failed']
 
 const STATUS_STYLE = {
   CLEAN: 'text-pass border-pass/40 bg-pass/5',
@@ -78,7 +80,7 @@ export function ProctorPanel({ onEnd }: { onEnd: () => void }) {
 
       {active && (
         <>
-          <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
+          <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-5">
             <Indicator label="Face" ok={live ? live.face === 'ok' : null} warnTone={live?.face === 'multiple' ? 'fail' : 'warn'}
               value={!live ? '—' : live.face === 'ok' ? 'Present' : live.face === 'none' ? 'Not visible' : 'Multiple faces'} />
             <Indicator label="Head" ok={live?.calibrated ? live.head === 'ok' : null}
@@ -87,6 +89,8 @@ export function ProctorPanel({ onEnd }: { onEnd: () => void }) {
               value={!live?.calibrated ? 'Calibrating' : live.eyes === 'ok' ? 'On screen' : 'Looking away'} />
             <Indicator label="Voice" ok={!live || live.speaker === 'unavailable' ? null : live.speaker !== 'other'} warnTone="fail"
               value={live ? speakerLabel[live.speaker] : '—'} />
+            <Indicator label="Camera image" ok={live?.spoofMean == null ? null : live.spoofMean >= L.spoofRecover} warnTone={live?.spoofMean != null && live.spoofMean < L.spoofLow ? 'fail' : 'warn'}
+              value={live?.spoofMean == null ? 'Checking' : live.spoofMean >= L.spoofRecover ? 'Live person' : live.spoofMean < L.spoofLow ? 'Looks like a photo/screen' : 'Unclear'} />
           </div>
 
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
@@ -118,8 +122,8 @@ export function ProctorPanel({ onEnd }: { onEnd: () => void }) {
                 <motion.li key={`${e.type}-${e.atMs}`} layout initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }}
                   className="grid grid-cols-[52px_150px_1fr] gap-2 font-mono text-[11.5px]">
                   <span className="tabular text-ink-mute">{Math.floor(e.atMs / 60000)}:{String(Math.floor(e.atMs / 1000) % 60).padStart(2, '0')}</span>
-                  <span className={['frequent_head_movement', 'frequent_eye_movement', 'multiple_faces', 'foreign_speech'].includes(e.type) ? 'text-fail' : 'text-warn'}>
-                    {EVENT_LABEL[e.type as ProctorEventType]}
+                  <span className={e.type === 'spot_check_passed' ? 'text-pass' : SEVERE.includes(e.type) ? 'text-fail' : 'text-warn'}>
+                    {EVENT_LABEL[e.type]}
                   </span>
                   <span className="text-ink-dim">{e.detail}</span>
                 </motion.li>

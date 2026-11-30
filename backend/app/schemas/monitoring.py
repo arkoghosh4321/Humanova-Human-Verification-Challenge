@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.challenge import ChallengeOut
+
 ProctorEventType = Literal[
     "gaze_away",
     "look_away",
@@ -12,7 +14,8 @@ ProctorEventType = Literal[
     "frequent_eye_movement",
     "multiple_faces",
     "foreign_speech",
-]
+    "spoof_suspected",
+]  # spot_check_passed / spot_check_failed are server-recorded only
 
 
 class ProctorEventIn(BaseModel):
@@ -30,9 +33,11 @@ class MonitorStatus(BaseModel):
     flag_points: int
     counts: dict[str, int]
     # What the client should do about the event just reported.
-    action: Literal["none", "warn", "flag"] = "none"
+    action: Literal["none", "warn", "flag", "ok"] = "none"
     severity: Literal["minor", "major"] | None = None
     message: str | None = None
+    # A surprise live check the candidate must complete now (issued after a suspected photo/screen).
+    spot_check: ChallengeOut | None = None
     started_at: datetime
     ended_at: datetime | None = None
     expires_at: datetime

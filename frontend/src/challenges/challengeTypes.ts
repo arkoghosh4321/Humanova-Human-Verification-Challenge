@@ -31,7 +31,7 @@ export interface ChallengeSpec {
   digits?: string
   /** One-time value from the server; echoed back with the evidence. */
   nonce?: string | null
-  purpose?: 'required' | 'retry' | 'confirmation' | 'analysis'
+  purpose?: 'required' | 'retry' | 'confirmation' | 'analysis' | 'spot_check'
   /** Why the agent chose this challenge. */
   rationale?: string
   /** User-facing advice attached by the agent (e.g. after a low-quality failure). */

@@ -55,7 +55,7 @@ export default function Report() {
 
   const d = report.decision
   const s = STATUS[d.status]
-  const liveness = report.challenges.filter((c) => c.category !== 'analysis')
+  const liveness = report.challenges.filter((c) => c.category !== 'analysis' && c.purpose !== 'spot_check')
   const passed = liveness.filter((c) => c.passed).length
   const multiFace = report.eventCounts['multiple_faces'] ?? 0
 

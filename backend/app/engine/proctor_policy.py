@@ -17,9 +17,18 @@ EVENT_RULES: dict[str, tuple[int, str, str]] = {
     "frequent_eye_movement": (3, "major", "Repeated eye movement away from the screen detected. This is being recorded."),
     "multiple_faces": (4, "major", "Another person is visible. Only the candidate may be present."),
     "foreign_speech": (4, "major", "Another voice was detected. Only the candidate may speak."),
+    # Anti-spoof score stayed low for several seconds — possible photo or replayed video.
+    "spoof_suspected": (4, "major", "Your camera image looks like a photo or a screen. Please make sure you are live in front of the camera."),
+    # Server-recorded outcomes of the surprise live check issued after spoof_suspected.
+    "spot_check_failed": (6, "major", "The live check was not completed correctly."),
+    "spot_check_passed": (0, "minor", "Live check passed — thank you."),
 }
 
 EVENT_TYPES = tuple(EVENT_RULES)
+# Events only the server may record (never accepted from the browser).
+SERVER_ONLY_EVENTS = ("spot_check_failed", "spot_check_passed")
+# Any of these, at the given count, flags the session on its own regardless of points.
+FLAG_ON_REPEAT = {"multiple_faces": 2, "foreign_speech": 2, "spoof_suspected": 2, "spot_check_failed": 1}
 
 
 @dataclass
@@ -32,9 +41,9 @@ class ProctorAssessment:
 
 def assess(counts: dict[str, int], flag_points: int) -> ProctorAssessment:
     points = sum(EVENT_RULES[t][0] * n for t, n in counts.items() if t in EVENT_RULES)
-    major = sum(n for t, n in counts.items() if t in EVENT_RULES and EVENT_RULES[t][1] == "major")
-    # Repeated major behaviours flag on their own, regardless of total points.
-    repeated_major = counts.get("multiple_faces", 0) >= 2 or counts.get("foreign_speech", 0) >= 2
+    major = sum(n for t, n in counts.items() if t in EVENT_RULES and EVENT_RULES[t][1] == "major" and EVENT_RULES[t][0] > 0)
+    # Repeated serious behaviours (or one failed live check) flag on their own, regardless of total points.
+    repeated_major = any(counts.get(t, 0) >= n for t, n in FLAG_ON_REPEAT.items())
     if points >= flag_points or repeated_major:
         status = "FLAGGED"
     elif points > 0:

@@ -3,7 +3,7 @@ import type { ChallengeResult, ChallengeSpec, Decision, TraceStep } from '../cha
 import { randomId } from '../challenges/random'
 import type { AudioState } from '../audio/audioMonitor'
 import type { ProctorEvent, ProctorLive } from '../proctoring/proctorEngine'
-import type { ProctorStatus, SessionReport } from '../services/sessionService'
+import type { MonitoringEventType, ProctorStatus, SessionReport } from '../services/sessionService'
 import type { Delegate } from '../vision/faceLandmarker'
 import type { SpoofSample } from '../vision/spoofInference'
 import type { FrameAnalysis } from '../vision/types'
@@ -44,7 +44,9 @@ export interface RunState {
   agentSteps: number
 }
 
-export interface ProctorEventEntry extends ProctorEvent {
+export interface ProctorEventEntry extends Omit<ProctorEvent, 'type'> {
+  /** Detected behaviours plus live-check outcomes. */
+  type: MonitoringEventType
   t: number
 }
 
@@ -57,8 +59,10 @@ export interface ProctorState {
   flagPoints: number
   counts: Record<string, number>
   events: ProctorEventEntry[]
-  warning: { id: string; message: string; severity: 'minor' | 'major'; flagged: boolean } | null
+  warning: { id: string; message: string; severity: 'minor' | 'major' | 'ok'; flagged: boolean } | null
   live: ProctorLive | null
+  /** Surprise live check in progress (after a suspected photo/screen). */
+  spotCheck: { spec: ChallengeSpec; progress: number; remainingMs: number } | null
 }
 
 export const initialProctor: ProctorState = {
@@ -72,6 +76,7 @@ export const initialProctor: ProctorState = {
   events: [],
   warning: null,
   live: null,
+  spotCheck: null,
 }
 
 const HISTORY = 90

@@ -2,7 +2,7 @@ import type { ChallengeCategory, ChallengeResult, ChallengeSpec, ChallengeType, 
 import { request } from './api'
 
 // ── Wire types (snake_case, as the FastAPI backend sends them) ──
-interface ChallengeWire {
+export interface ChallengeWire {
   id: string
   type: ChallengeType
   category: ChallengeCategory
@@ -115,6 +115,10 @@ export type ProctorEventType =
   | 'frequent_eye_movement'
   | 'multiple_faces'
   | 'foreign_speech'
+  | 'spoof_suspected'
+
+/** Every monitoring event, including live-check outcomes that only the server records. */
+export type MonitoringEventType = ProctorEventType | 'spot_check_passed' | 'spot_check_failed'
 
 export type ProctorStatus = 'CLEAN' | 'WARNED' | 'FLAGGED'
 
@@ -125,12 +129,14 @@ export interface MonitorStatus {
   points: number
   flag_points: number
   counts: Record<string, number>
-  action: 'none' | 'warn' | 'flag'
+  action: 'none' | 'warn' | 'flag' | 'ok'
   severity: 'minor' | 'major' | null
   message: string | null
   started_at: string
   ended_at: string | null
   expires_at: string
+  /** Surprise live check the candidate must complete now (after a suspected photo/screen). */
+  spot_check?: ChallengeWire | null
 }
 
 export interface MonitoringSummary {
@@ -149,7 +155,7 @@ export interface MonitoringSummary {
 }
 
 export interface MonitoringEvent {
-  type: ProctorEventType
+  type: MonitoringEventType
   at_ms: number
   duration_ms: number
   detail: string
@@ -161,7 +167,7 @@ export interface MonitoringEvent {
 
 export type ClientEventType = 'face_lost' | 'face_reacquired' | 'multiple_faces' | 'challenge_paused' | 'challenge_resumed' | 'quality_warning'
 
-const toSpec = (c: ChallengeWire): ChallengeSpec => ({
+export const toSpec = (c: ChallengeWire): ChallengeSpec => ({
   id: c.id,
   type: c.type,
   category: c.category,
@@ -264,6 +270,22 @@ export class SessionClient {
 
   monitorEvent(e: { type: ProctorEventType; at_ms: number; duration_ms: number; detail: string }): Promise<MonitorStatus> {
     return request<MonitorStatus>(this.path('/monitor/events'), { method: 'POST', token: this.token, body: e })
+  }
+
+  /** Answer to a live check; the server re-validates the numbers and decides pass/fail. */
+  monitorSpotCheck(spec: ChallengeSpec, r: ChallengeResult): Promise<MonitorStatus> {
+    return request<MonitorStatus>(this.path('/monitor/spot-check'), {
+      method: 'POST',
+      token: this.token,
+      body: {
+        challenge_id: spec.id,
+        challenge_nonce: spec.nonce,
+        client_passed: r.passed,
+        duration_ms: r.durationMs,
+        quality_score: Math.max(0, Math.min(1, r.qualityScore)),
+        evidence: r.evidence,
+      },
+    })
   }
 
   monitorEnd(): Promise<MonitorStatus> {

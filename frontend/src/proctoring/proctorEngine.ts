@@ -32,6 +32,12 @@ export const PROCTOR_LIMITS = {
   foreignSpeechMs: 1500,
   noiseDb: -35,
   noiseMs: 3000,
+  // Anti-spoof: mean P(real) over a rolling window. Genuine faces score ~0.94–1.00 on the
+  // project webcam, so a sustained average below 0.4 is a strong photo/screen signal.
+  spoofWindowMs: 5000,
+  spoofMinFrames: 8,
+  spoofLow: 0.4,
+  spoofRecover: 0.6,
 } as const
 
 const L = PROCTOR_LIMITS
@@ -55,6 +61,8 @@ export interface ProctorLive {
   glances60s: number
   yawDelta: number | null
   pitchDelta: number | null
+  /** Rolling mean anti-spoof P(real) over the last few seconds (null until enough frames). */
+  spoofMean: number | null
 }
 
 /** Tracks how long a condition has been continuously true and fires once per episode. */
@@ -101,10 +109,34 @@ export class ProctorEngine {
   private headTurns: number[] = []
   private glances: number[] = []
   private mouthHist: { t: number; v: number }[] = []
+  private spoofWin: { t: number; p: number }[] = []
+  private spoofEpisode = false
+
+  /**
+   * While a live check asks the candidate to move their head, head/eye rules are
+   * paused so complying with the check can never cost points.
+   */
+  motionPaused = false
 
   live: ProctorLive = {
     calibrated: false, face: 'none', head: 'ok', eyes: 'ok', speaker: 'unavailable',
-    audioDb: null, headTurns60s: 0, glances60s: 0, yawDelta: null, pitchDelta: null,
+    audioDb: null, headTurns60s: 0, glances60s: 0, yawDelta: null, pitchDelta: null, spoofMean: null,
+  }
+
+  /** Anti-spoof samples (≈4 Hz). Fires once per episode of a sustained low score. */
+  onSpoof = (s: { t: number; pReal: number }) => {
+    this.spoofWin.push({ t: s.t, p: s.pReal })
+    while (this.spoofWin.length && s.t - this.spoofWin[0].t > L.spoofWindowMs) this.spoofWin.shift()
+    const n = this.spoofWin.length
+    const mean = n ? this.spoofWin.reduce((a, x) => a + x.p, 0) / n : 1
+    this.live.spoofMean = n >= L.spoofMinFrames ? mean : null
+    if (!this.base || n < L.spoofMinFrames) return
+    if (!this.spoofEpisode && mean < L.spoofLow) {
+      this.spoofEpisode = true
+      this.fire('spoof_suspected', s.t, L.spoofWindowMs, `Camera image scored ${mean.toFixed(2)} real over ${n} frames`)
+    } else if (this.spoofEpisode && mean >= L.spoofRecover) {
+      this.spoofEpisode = false
+    }
   }
 
   private readonly emit: (e: ProctorEvent) => void
@@ -144,6 +176,16 @@ export class ProctorEngine {
         this.base = { yaw: median(this.calib.yaw), pitch: median(this.calib.pitch) }
         this.live.calibrated = true
       }
+      this.updateAudio(f, t)
+      return
+    }
+
+    // ── Live check in progress: the candidate was asked to move — don't judge head/eyes ──
+    if (this.motionPaused) {
+      this.lookAway.update(false, t, L.lookAwayMs)
+      this.gazeAway.update(false, t, L.gazeAwayMs)
+      this.live.head = 'ok'
+      this.live.eyes = 'ok'
       this.updateAudio(f, t)
       return
     }

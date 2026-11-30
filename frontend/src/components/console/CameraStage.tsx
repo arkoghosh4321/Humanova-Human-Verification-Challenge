@@ -4,6 +4,7 @@ import type { ChallengeRunner } from '../../challenges/challengeRunner'
 import { CHALLENGE_META } from '../../challenges/challengeTypes'
 import { useVerification } from '../../store/verificationStore'
 import { ISSUE_COPY } from '../../vision/qualityCheck'
+import { ChallengeGlyph } from '../ChallengeGlyph'
 import { ease } from '../ui'
 
 interface Props {
@@ -242,11 +243,38 @@ function Listening() {
   )
 }
 
-/** Monitoring overlays: calibration prompt and warning banners. */
+/** Surprise live check: big, centred and timed — the candidate must act now. */
+function SpotCheckCard({ check }: { check: NonNullable<ReturnType<typeof useVerification.getState>['proctor']['spotCheck']> }) {
+  const meta = CHALLENGE_META[check.spec.type]
+  const seconds = Math.ceil(check.remainingMs / 1000)
+  return (
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      className="pointer-events-none absolute inset-0 grid place-items-center bg-field/50 backdrop-blur-[2px]">
+      <motion.div initial={{ scale: 0.9, y: 12 }} animate={{ scale: 1, y: 0 }} transition={{ duration: 0.4, ease }}
+        className="w-[min(92%,30rem)] rounded-2xl border border-ember/60 bg-field/90 p-6 text-center shadow-2xl">
+        <div className="flex items-center justify-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-ember">
+          <span className="size-1.5 animate-pulse rounded-full bg-ember" /> Live check
+        </div>
+        <div className="mx-auto mt-4 size-16"><ChallengeGlyph type={check.spec.type} /></div>
+        <div className="mt-3 text-[clamp(1.3rem,3vw,1.9rem)] font-light tracking-tight">{meta.instruction}</div>
+        <p className="mt-1 text-[13px] text-ink-mute">Please respond now — this confirms you are live in front of the camera.</p>
+        <div className="mt-5 flex items-center gap-3">
+          <div className="h-[4px] flex-1 overflow-hidden rounded-full bg-line">
+            <motion.div className="h-full bg-ember" animate={{ width: `${Math.round(check.progress * 100)}%` }} transition={{ type: 'spring', stiffness: 200, damping: 28 }} />
+          </div>
+          <span className="tabular w-8 text-right font-mono text-[13px] text-ink-dim">{seconds}s</span>
+        </div>
+      </motion.div>
+    </motion.div>
+  )
+}
+
+/** Monitoring overlays: calibration prompt, live checks and warning banners. */
 function ProctorOverlay() {
   const phase = useVerification((s) => s.proctor.phase)
   const warning = useVerification((s) => s.proctor.warning)
   const status = useVerification((s) => s.proctor.status)
+  const spotCheck = useVerification((s) => s.proctor.spotCheck)
   const [shown, setShown] = useState<string | null>(null)
 
   useEffect(() => {
@@ -275,14 +303,16 @@ function ProctorOverlay() {
             </div>
           </motion.div>
         )}
-        {warning && shown === warning.id && (
+        {spotCheck && <SpotCheckCard key="spot" check={spotCheck} />}
+        {warning && shown === warning.id && !spotCheck && (
           <motion.div key={warning.id} initial={{ y: -40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -20, opacity: 0 }} transition={{ duration: 0.4, ease }}
             className="pointer-events-none absolute inset-x-4 top-14 flex justify-center">
             <div className={`flex max-w-xl items-start gap-3 rounded-xl border px-5 py-3 shadow-2xl backdrop-blur-md ${
-              warning.flagged || warning.severity === 'major' ? 'border-fail/60 bg-[#2a0d12]/90 text-fail' : 'border-warn/60 bg-[#2a2008]/90 text-warn'}`}>
-              <span className="mt-0.5 text-lg leading-none">{warning.flagged ? '⛔' : '⚠'}</span>
+              warning.severity === 'ok' ? 'border-pass/60 bg-[#0b2a1d]/90 text-pass'
+              : warning.flagged || warning.severity === 'major' ? 'border-fail/60 bg-[#2a0d12]/90 text-fail' : 'border-warn/60 bg-[#2a2008]/90 text-warn'}`}>
+              <span className="mt-0.5 text-lg leading-none">{warning.severity === 'ok' ? '✓' : warning.flagged ? '⛔' : '⚠'}</span>
               <div>
-                <div className="font-mono text-[10.5px] uppercase tracking-[0.14em] opacity-80">{warning.flagged ? 'flagged for review' : warning.severity === 'major' ? 'serious warning' : 'warning'}</div>
+                <div className="font-mono text-[10.5px] uppercase tracking-[0.14em] opacity-80">{warning.severity === 'ok' ? 'live check passed' : warning.flagged ? 'flagged for review' : warning.severity === 'major' ? 'serious warning' : 'warning'}</div>
                 <div className="mt-0.5 text-[15px] text-ink">{warning.message}</div>
               </div>
             </div>
