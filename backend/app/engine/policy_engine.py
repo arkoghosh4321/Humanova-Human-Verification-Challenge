@@ -61,6 +61,12 @@ class Policy:
     monitor_max_minutes: int = 120
     # Penalty points at which a monitored session is FLAGGED for human review.
     proctor_flag_points: int = 12
+    # Surprise live check issued when the anti-spoof score drops during monitoring.
+    spot_check_max: int = 3
+    spot_check_cooldown_s: int = 60
+    spot_check_timeout_ms: int = 8000
+    # Time to finish the check, including network delay; unanswered after this counts as failed.
+    spot_check_ttl_s: int = 30
     max_retries: int = 2
     max_confirmations: int = 1
     low_quality: float = 0.5

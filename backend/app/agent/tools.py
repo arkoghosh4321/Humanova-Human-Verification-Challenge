@@ -119,6 +119,8 @@ def generate_challenge(
     exclude_types: list[str] | None = None,
     guidance: str | None = None,
     challenge_type: str | None = None,
+    ttl_seconds: int | None = None,
+    timeout_ms: int | None = None,
 ) -> tuple[Challenge, str]:
     pool = [t for t in TYPES_BY_CATEGORY[category] if t not in (exclude_types or [])] or TYPES_BY_CATEGORY[category]
     # A planner-chosen type is honoured only if it is in the permitted pool.
@@ -140,6 +142,8 @@ def generate_challenge(
         params["waypoints"] = [0, side * amp(), -side * amp(), side * amp()]
         params["segment_ms"] = policy.follow_dot_segment_ms
         params["timeout_ms"] = 3 * policy.follow_dot_segment_ms + 400 + 1500
+    if timeout_ms is not None:
+        params["timeout_ms"] = timeout_ms
 
     nonce = generate_secret()
     seq = len(session.challenges) + 1
@@ -151,7 +155,7 @@ def generate_challenge(
         sequence_number=seq,
         nonce_hash=hash_secret(nonce),
         rationale=rationale[:300],
-        expires_at=utcnow() + timedelta(seconds=get_settings().challenge_ttl_seconds),
+        expires_at=utcnow() + timedelta(seconds=ttl_seconds or get_settings().challenge_ttl_seconds),
     )
     db.add(challenge)
     if purpose == "retry":

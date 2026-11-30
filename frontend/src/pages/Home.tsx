@@ -430,6 +430,8 @@ const BEHAVIOURS = [
   ['Eye signalling', '6+ glances away in a minute', 3],
   ['Another person', 'a second face in view', 4],
   ['Another voice', 'speech while the lips are still', 4],
+  ['Photo or screen', 'camera image looks fake — triggers a surprise live check', 4],
+  ['Failed live check', 'surprise head turn missed or ignored', 6],
 ] as const
 
 const STAGES = [
@@ -453,8 +455,9 @@ function Monitoring() {
             <Reveal delay={0.1}>
               <p className="mt-6 max-w-md text-[15px] leading-relaxed text-ink-mute">
                 Once a candidate is verified, HumanGuard stays on watch for the whole exam or interview. Each behaviour has
-                to persist before it counts — a blink, a quick glance or a cough never triggers a warning. The candidate is
-                warned immediately; the server keeps the score.
+                to persist before it counts — a blink, a quick glance or a cough never triggers a warning. If the camera image starts
+                to look like a photo or a video, the candidate gets a surprise live check — a random head turn they must
+                do within seconds. The candidate is warned immediately; the server keeps the score.
               </p>
             </Reveal>
 
@@ -486,7 +489,7 @@ function Monitoring() {
                     <div className="mt-0.5 text-[12.5px] text-ink-mute">{rule}</div>
                   </div>
                   <div className="flex items-center gap-1" aria-label={`${pts} points`}>
-                    {Array.from({ length: 4 }, (_, k) => (
+                    {Array.from({ length: 6 }, (_, k) => (
                       <span key={k} className={`h-3 w-1.5 rounded-sm ${k < pts ? (pts >= 3 ? 'bg-fail' : 'bg-warn') : 'bg-line'}`} />
                     ))}
                     <span className="ml-2 w-5 text-right font-mono text-[12px] text-ink-dim">{pts}</span>

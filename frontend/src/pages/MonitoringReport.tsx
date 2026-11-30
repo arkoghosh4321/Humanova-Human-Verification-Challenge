@@ -5,7 +5,7 @@ import { RetentionNote, ReviewPanel } from '../components/ReviewPanel'
 import { ease, Reveal, SectionLabel } from '../components/ui'
 import { EVENT_LABEL } from '../proctoring/proctorController'
 import { PROCTOR_LIMITS } from '../proctoring/proctorEngine'
-import type { MonitoringEvent, MonitoringSummary, ProctorEventType } from '../services/sessionService'
+import type { MonitoringEvent, MonitoringEventType, MonitoringSummary } from '../services/sessionService'
 import { useVerification } from '../store/verificationStore'
 
 const STATUS = {
@@ -17,14 +17,18 @@ const STATUS = {
 const SEV = {
   minor: { c: 'text-warn', fill: 'var(--color-warn)', label: 'Warning' },
   major: { c: 'text-fail', fill: 'var(--color-fail)', label: 'Serious' },
+  ok: { c: 'text-pass', fill: 'var(--color-pass)', label: 'Passed' },
 } as const
+/** 0-point events (a passed live check) are shown as passes, not warnings. */
+const sev = (severity: 'minor' | 'major', points: number) => (points === 0 ? SEV.ok : SEV[severity])
+const icon = (severity: 'minor' | 'major', points: number) => (points === 0 ? '✓' : severity === 'major' ? '⛔' : '⚠')
 
 const clock = (ms: number) => {
   const s = Math.max(0, Math.round(ms / 1000))
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 }
 const fmtTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' }) : '—')
-const label = (t: string) => EVENT_LABEL[t as ProctorEventType] ?? t.replaceAll('_', ' ')
+const label = (t: string) => EVENT_LABEL[t as MonitoringEventType] ?? t.replaceAll('_', ' ')
 
 /* ───────────── Penalty points over time (step line + severity markers) ───────────── */
 
@@ -81,7 +85,7 @@ function PointsChart({ m }: { m: MonitoringSummary }) {
         {m.events.map((e, i) => (
           <g key={i} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(i)} onBlur={() => setHover(null)} tabIndex={0} className="cursor-default outline-none">
             <circle cx={x(e.at_ms)} cy={y(e.cumulative_points)} r="14" fill="transparent" />
-            <circle cx={x(e.at_ms)} cy={y(e.cumulative_points)} r={hover === i ? 6.5 : 5} fill={SEV[e.severity].fill} stroke="var(--color-field)" strokeWidth="2" />
+            <circle cx={x(e.at_ms)} cy={y(e.cumulative_points)} r={hover === i ? 6.5 : 5} fill={sev(e.severity, e.points).fill} stroke="var(--color-field)" strokeWidth="2" />
           </g>
         ))}
         {prev === 0 && m.events.length === 0 && (
@@ -91,7 +95,7 @@ function PointsChart({ m }: { m: MonitoringSummary }) {
       {hv && (
         <div className="pointer-events-none absolute z-10 w-60 -translate-x-1/2 rounded-lg border border-line-strong bg-raised px-3 py-2 text-[12px] shadow-xl"
           style={{ left: `${(x(hv.at_ms) / W) * 100}%`, top: `${(y(hv.cumulative_points) / H) * 100}%`, transform: 'translate(-50%, calc(-100% - 14px))' }}>
-          <div className="flex justify-between font-mono text-[10.5px] text-ink-mute"><span>{clock(hv.at_ms)}</span><span>{SEV[hv.severity].label}</span></div>
+          <div className="flex justify-between font-mono text-[10.5px] text-ink-mute"><span>{clock(hv.at_ms)}</span><span>{sev(hv.severity, hv.points).label}</span></div>
           <div className="mt-0.5 text-ink">{label(hv.type)}</div>
           <div className="text-ink-dim">{hv.detail}</div>
           <div className="mt-1 font-mono text-[11px] text-ink-mute">+{hv.points} pts → {hv.cumulative_points} total</div>
@@ -105,7 +109,7 @@ function PointsChart({ m }: { m: MonitoringSummary }) {
 
 function Breakdown({ m }: { m: MonitoringSummary }) {
   const rows = Object.entries(m.counts)
-    .map(([type, n]) => ({ type, n, pts: n * (m.rules[type]?.points ?? 0), sev: m.rules[type]?.severity ?? 'minor' }))
+    .map(([type, n]) => ({ type, n, pts: n * (m.rules[type]?.points ?? 0), rulePts: m.rules[type]?.points ?? 0, sev: m.rules[type]?.severity ?? 'minor' }))
     .sort((a, b) => b.pts - a.pts)
   const max = Math.max(1, ...rows.map((r) => r.pts))
   if (!rows.length) return <p className="py-4 text-[14px] text-ink-mute">No behaviour was flagged.</p>
@@ -114,7 +118,7 @@ function Breakdown({ m }: { m: MonitoringSummary }) {
       {rows.map((r) => (
         <div key={r.type} className="grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-2 py-3 md:grid-cols-[220px_1fr_120px]">
           <span className="text-[14px]">
-            <span className={SEV[r.sev].c}>{r.sev === 'major' ? '⛔' : '⚠'}</span> {label(r.type)}
+            <span className={sev(r.sev, r.rulePts).c}>{icon(r.sev, r.rulePts)}</span> {label(r.type)}
           </span>
           <div className="col-span-2 h-[6px] rounded-full bg-line md:col-span-1">
             <motion.div className="h-full rounded-full bg-ink-dim" initial={{ width: 0 }} whileInView={{ width: `${(r.pts / max) * 100}%` }} viewport={{ once: true }} transition={{ duration: 0.9, ease }} />
@@ -149,7 +153,7 @@ function EventLog({ events }: { events: MonitoringEvent[] }) {
               <td className="tabular py-2.5 pr-4 font-mono text-ink-dim">{clock(e.at_ms)}</td>
               <td className="py-2.5 pr-4">{label(e.type)}</td>
               <td className="py-2.5 pr-4 text-ink-mute">{e.detail}</td>
-              <td className={`py-2.5 pr-4 ${SEV[e.severity].c}`}>{e.severity === 'major' ? '⛔' : '⚠'} {SEV[e.severity].label}</td>
+              <td className={`py-2.5 pr-4 ${sev(e.severity, e.points).c}`}>{icon(e.severity, e.points)} {sev(e.severity, e.points).label}</td>
               <td className="tabular py-2.5 pr-4 text-right font-mono">+{e.points}</td>
               <td className="tabular py-2.5 text-right font-mono text-ink-dim">{e.cumulative_points}</td>
             </tr>
@@ -173,6 +177,9 @@ function RulesApplied({ m }: { m: MonitoringSummary }) {
     multiple_faces: `More than one face for > ${L.multiFaceMs / 1000} s`,
     foreign_speech: `A voice heard while the candidate's lips are still, for > ${L.foreignSpeechMs / 1000} s`,
     background_noise: `Loud non-speech sound (> ${L.noiseDb} dBFS) for > ${L.noiseMs / 1000} s`,
+    spoof_suspected: `Anti-spoof score averages below ${L.spoofLow} for ${L.spoofWindowMs / 1000} s — triggers a surprise live check`,
+    spot_check_failed: 'The surprise head-movement check was failed or not answered in time (checked on the server)',
+    spot_check_passed: 'The surprise head-movement check was completed correctly — no penalty',
   }
   return (
     <div className="divide-y divide-line border-y border-line">
@@ -180,11 +187,11 @@ function RulesApplied({ m }: { m: MonitoringSummary }) {
         <div key={type} className="grid gap-1 py-3 text-[13.5px] md:grid-cols-[200px_1fr_110px]">
           <span>{label(type)}</span>
           <span className="text-ink-mute">{detect[type]}</span>
-          <span className={`font-mono text-[12px] md:text-right ${SEV[r.severity].c}`}>{r.points} pt{r.points > 1 ? 's' : ''} · {r.severity}</span>
+          <span className={`font-mono text-[12px] md:text-right ${sev(r.severity, r.points).c}`}>{r.points === 0 ? 'no penalty' : `${r.points} pt${r.points > 1 ? 's' : ''} · ${r.severity}`}</span>
         </div>
       ))}
       <p className="py-3 text-[13px] text-ink-mute">
-        Flagged when penalty points reach {m.flag_points}, or when another person or another voice is detected twice.
+        Flagged when penalty points reach {m.flag_points}, when another person, another voice or a photo/screen is detected twice, or when a surprise live check is failed.
         Head and eye limits are measured relative to the candidate's own calibrated position.
       </p>
     </div>

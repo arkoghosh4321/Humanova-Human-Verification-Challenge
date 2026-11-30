@@ -16,6 +16,7 @@ export function useVisionSession(videoRef: RefObject<HTMLVideoElement | null>, c
   const engineRef = useRef<VisionEngine | null>(null)
   const runnerRef = useRef<ChallengeRunner | null>(null)
   const audioRef = useRef<AudioMonitor | null>(null)
+  const spoofRef = useRef<SpoofMonitor | null>(null)
   const proctorRef = useRef<ProctorController | null>(null)
   const showMesh = useVerification((s) => s.showMesh)
 
@@ -29,6 +30,7 @@ export function useVisionSession(videoRef: RefObject<HTMLVideoElement | null>, c
     engineRef.current = null
     audioRef.current?.stop()
     audioRef.current = null
+    spoofRef.current = null
     stopCamera(streamRef.current, videoRef.current)
     streamRef.current = null
     const s = useVerification.getState()
@@ -50,7 +52,7 @@ export function useVisionSession(videoRef: RefObject<HTMLVideoElement | null>, c
     const engine = engineRef.current
     const s = useVerification.getState()
     if (!engine || s.run.decision?.status !== 'PASS_CHECKS') return
-    const controller = new ProctorController(engine, audioRef.current, runnerRef.current?.serverClient ?? null)
+    const controller = new ProctorController(engine, audioRef.current, runnerRef.current?.serverClient ?? null, spoofRef.current)
     proctorRef.current = controller
     await controller.start()
   }, [])
@@ -105,6 +107,7 @@ export function useVisionSession(videoRef: RefObject<HTMLVideoElement | null>, c
       // Anti-spoof model loads in the background; challenges still run if it fails,
       // and the server's policy then reports the missing evidence (rule R3).
       const spoof = new SpoofMonitor(video)
+      spoofRef.current = spoof
       s.setSpoofModel('loading')
       spoof
         .load()
