@@ -1,0 +1,208 @@
+import { AnimatePresence, motion } from 'motion/react'
+import { useEffect, useRef, type RefObject } from 'react'
+import type { ChallengeRunner } from '../../challenges/challengeRunner'
+import { CHALLENGE_META } from '../../challenges/challengeTypes'
+import { useVerification } from '../../store/verificationStore'
+import { ISSUE_COPY } from '../../vision/qualityCheck'
+import { ease } from '../ui'
+
+interface Props {
+  videoRef: RefObject<HTMLVideoElement | null>
+  canvasRef: RefObject<HTMLCanvasElement | null>
+  runnerRef: RefObject<ChallengeRunner | null>
+  onStart: () => void
+}
+
+export function CameraStage({ videoRef, canvasRef, runnerRef, onStart }: Props) {
+  const camera = useVerification((s) => s.camera)
+  const cameraError = useVerification((s) => s.cameraError)
+  const live = camera === 'live'
+
+  return (
+    <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-line bg-[#07080a] sm:aspect-video">
+      <video ref={videoRef} className="absolute inset-0 size-full -scale-x-100 object-cover" playsInline muted />
+      <canvas ref={canvasRef} className="absolute inset-0 size-full -scale-x-100 object-cover" />
+      {live && <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(7,8,10,.65))]" />}
+
+      <StageFrame live={live} />
+      {live && <FaceStatusChip />}
+      {live && <QualityPrompt />}
+      {live && <ChallengeOverlay runnerRef={runnerRef} />}
+
+      <AnimatePresence>
+        {!live && (
+          <motion.div key="poster" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, scale: 1.03 }} transition={{ duration: 0.6, ease }}
+            className="absolute inset-0 grid place-items-center">
+            <div className="grid-field absolute inset-0 opacity-70" />
+            {camera === 'requesting' ? <Initialising /> : <Poster error={cameraError} onStart={onStart} />}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+function StageFrame({ live }: { live: boolean }) {
+  const fps = useVerification((s) => s.frame?.fps ?? 0)
+  return (
+    <div className="pointer-events-none absolute inset-0 font-mono text-[10.5px] uppercase tracking-[0.14em]">
+      {['left-3 top-3 border-l border-t', 'right-3 top-3 border-r border-t', 'left-3 bottom-3 border-l border-b', 'right-3 bottom-3 border-r border-b'].map((c) => (
+        <span key={c} className={`absolute size-5 border-ink/40 ${c}`} />
+      ))}
+      <div className="absolute left-6 top-5 text-ink-mute">CAM-01 · mirrored</div>
+      <div className="absolute right-6 top-5 flex items-center gap-2 text-ink-mute">
+        {live ? (
+          <>
+            <span className="size-1.5 animate-pulse rounded-full bg-ember" />
+            <span className="tabular">{fps} fps · on-device</span>
+          </>
+        ) : (
+          'standby'
+        )}
+      </div>
+    </div>
+  )
+}
+
+function Poster({ error, onStart }: { error: string | null; onStart: () => void }) {
+  return (
+    <div className="relative max-w-md px-6 text-center">
+      <div className="mx-auto mb-7 grid size-20 place-items-center rounded-full border border-line-strong">
+        <div className="size-12 rounded-full border border-dashed border-ember/70 animate-[spin_10s_linear_infinite]" />
+      </div>
+      <h2 className="text-2xl font-light tracking-tight">{error ? 'Camera unavailable' : 'Sensor on standby'}</h2>
+      <p className={`mt-3 text-[14px] leading-relaxed ${error ? 'text-fail' : 'text-ink-mute'}`}>
+        {error ?? 'Frames are analysed inside this tab. Nothing from the camera is uploaded or stored.'}
+      </p>
+      <button onClick={onStart} className="group mt-8 inline-flex items-center gap-3 rounded-full bg-ink px-6 py-3 text-[14px] font-medium text-field transition-transform hover:scale-[1.03] active:scale-[0.98]">
+        <span className="size-2 rounded-full bg-ember" />
+        {error ? 'Try again' : 'Initialise sensor'}
+      </button>
+    </div>
+  )
+}
+
+function Initialising() {
+  return (
+    <div className="relative w-full max-w-xs text-center">
+      <div className="relative mx-auto h-28 w-44 overflow-hidden rounded-md border border-line-strong">
+        <div className="absolute inset-x-0 h-1/2 animate-scan bg-gradient-to-b from-transparent via-ember/25 to-transparent" />
+        <div className="absolute inset-x-0 top-1/2 h-px bg-ember/60" />
+      </div>
+      <div className="mt-6 font-mono text-[11px] uppercase tracking-[0.14em] text-ink-dim">
+        Loading face model<span className="animate-blink-caret">_</span>
+      </div>
+      <div className="mt-2 text-[13px] text-ink-mute">Approve the camera prompt in your browser.</div>
+    </div>
+  )
+}
+
+function FaceStatusChip() {
+  const count = useVerification((s) => s.frame?.faceCount ?? -1)
+  if (count < 0) return null
+  const cfg =
+    count === 1 ? { t: 'Single face locked', c: 'text-pass border-pass/40', d: 'bg-pass' }
+    : count === 0 ? { t: 'No face detected', c: 'text-warn border-warn/40', d: 'bg-warn' }
+    : { t: `${count} faces · paused`, c: 'text-fail border-fail/50', d: 'bg-fail' }
+  return (
+    <div className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2">
+      <AnimatePresence mode="wait">
+        <motion.div key={cfg.t} initial={{ y: -10, opacity: 0, filter: 'blur(4px)' }} animate={{ y: 0, opacity: 1, filter: 'blur(0px)' }} exit={{ y: 6, opacity: 0 }} transition={{ duration: 0.35, ease }}
+          className={`flex items-center gap-2 rounded-full border bg-field/80 px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.12em] backdrop-blur ${cfg.c}`}>
+          <span className={`size-1.5 rounded-full ${cfg.d}`} />
+          {cfg.t}
+        </motion.div>
+      </AnimatePresence>
+    </div>
+  )
+}
+
+function QualityPrompt() {
+  const issue = useVerification((s) => s.frame?.quality.issues.find((i) => i !== 'no_face' && i !== 'multiple_faces'))
+  const phase = useVerification((s) => s.run.phase)
+  const busy = phase === 'active' || phase === 'countdown' || phase === 'paused'
+  return (
+    <AnimatePresence>
+      {issue && !busy && (
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }}
+          className="pointer-events-none absolute bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-warn/40 bg-field/85 px-4 py-2 text-[13px] text-warn backdrop-blur">
+          {ISSUE_COPY[issue]}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+}
+
+function ChallengeOverlay({ runnerRef }: { runnerRef: RefObject<ChallengeRunner | null> }) {
+  const run = useVerification((s) => s.run)
+  const spec = run.sequence[run.index]
+  const last = run.results[run.results.length - 1]
+  const meta = spec ? CHALLENGE_META[spec.type] : null
+
+  return (
+    <>
+      {spec?.type === 'follow_dot' && (run.phase === 'active' || run.phase === 'paused') && <FollowDot runnerRef={runnerRef} />}
+
+      <AnimatePresence mode="wait">
+        {run.phase === 'countdown' && meta && (
+          <motion.div key={`cd-${run.index}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="pointer-events-none absolute inset-0 grid place-items-center bg-field/55 backdrop-blur-[2px]">
+            <div className="text-center">
+              <div className="kicker">Challenge {run.index + 1} of {run.sequence.length}</div>
+              <div className="mt-3 text-[clamp(1.4rem,3vw,2.2rem)] font-light tracking-tight">{meta.instruction}</div>
+              <AnimatePresence mode="popLayout">
+                <motion.div key={run.countdown} initial={{ scale: 1.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }} transition={{ duration: 0.4, ease }}
+                  className="mt-4 font-serif text-7xl italic text-ember">{run.countdown}</motion.div>
+              </AnimatePresence>
+            </div>
+          </motion.div>
+        )}
+
+        {(run.phase === 'active' || run.phase === 'paused') && meta && (
+          <motion.div key={`act-${run.index}`} initial={{ y: 30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 20, opacity: 0 }} transition={{ duration: 0.5, ease }}
+            className="pointer-events-none absolute inset-x-4 bottom-4 mx-auto max-w-lg rounded-xl border border-line-strong bg-field/85 p-4 backdrop-blur-md">
+            <div className="flex items-center justify-between">
+              <span className="kicker">{run.phase === 'paused' ? <span className="text-warn">Paused · {run.pausedReason}</span> : `Challenge ${run.index + 1} / ${run.sequence.length}`}</span>
+              <span className="tabular font-mono text-[11px] text-ink-dim">{Math.round(run.progress * 100)}%</span>
+            </div>
+            <div className="mt-1.5 text-lg tracking-tight">{meta.instruction}</div>
+            <div className="mt-3 h-[3px] overflow-hidden rounded-full bg-line">
+              <motion.div className="h-full bg-ember" animate={{ width: `${run.progress * 100}%` }} transition={{ type: 'spring', stiffness: 200, damping: 28 }} />
+            </div>
+          </motion.div>
+        )}
+
+        {run.phase === 'review' && last && (
+          <motion.div key={`rev-${last.id}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="pointer-events-none absolute inset-0 grid place-items-center">
+            <motion.div initial={{ scale: 0.8 }} animate={{ scale: 1 }} transition={{ duration: 0.5, ease }}
+              className={`rounded-full border px-6 py-3 font-mono text-[13px] uppercase tracking-[0.14em] backdrop-blur ${last.passed ? 'border-pass/50 bg-pass/10 text-pass' : 'border-fail/50 bg-fail/10 text-fail'}`}>
+              {last.passed ? '✓ Satisfied' : '✕ Not satisfied'}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
+  )
+}
+
+/** The target is positioned every animation frame straight from the runner, bypassing React renders. */
+function FollowDot({ runnerRef }: { runnerRef: RefObject<ChallengeRunner | null> }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let raf = 0
+    const loop = () => {
+      const x = runnerRef.current?.dotX()
+      if (ref.current && x !== null && x !== undefined) ref.current.style.left = `${50 + x * 40}%`
+      raf = requestAnimationFrame(loop)
+    }
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  }, [runnerRef])
+  return (
+    <div ref={ref} className="pointer-events-none absolute top-[16%] -translate-x-1/2" style={{ left: '50%' }}>
+      <span className="absolute -inset-4 animate-ping rounded-full bg-ember/30" />
+      <span className="relative block size-5 rounded-full bg-ember shadow-[0_0_24px_6px_rgba(255,106,43,.55)]" />
+    </div>
+  )
+}
