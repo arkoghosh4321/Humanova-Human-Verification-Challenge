@@ -1,5 +1,6 @@
 import { FaceLandmarker, type NormalizedLandmark } from '@mediapipe/tasks-vision'
 import { boundingBox } from './geometry'
+import type { BoundingBox } from './types'
 
 type Connection = { start: number; end: number }
 
@@ -60,13 +61,19 @@ export function drawOverlay(
   ctx: CanvasRenderingContext2D,
   faces: NormalizedLandmark[][],
   opts: OverlayOptions,
+  extra: BoundingBox[] = [],
 ) {
   const { width: w, height: h } = ctx.canvas
   ctx.clearRect(0, 0, w, h)
   const lw = Math.max(1, w / 900)
 
+  // Small / distant faces found by the crowd scanner: a plain red box each.
+  ctx.strokeStyle = C.alien
+  ctx.lineWidth = Math.max(2, w / 480)
+  for (const b of extra) ctx.strokeRect(b.x * w, b.y * h, b.width * w, b.height * h)
+
   faces.forEach((lm, i) => {
-    const primary = i === 0 && faces.length === 1
+    const primary = i === 0 && faces.length === 1 && extra.length === 0
     const accent = primary ? C.feature : C.alien
     if (opts.showMesh) strokeConnections(ctx, lm, FaceLandmarker.FACE_LANDMARKS_TESSELATION, w, h, C.mesh, lw)
     strokeConnections(ctx, lm, FaceLandmarker.FACE_LANDMARKS_FACE_OVAL, w, h, C.contour, lw * 1.2)

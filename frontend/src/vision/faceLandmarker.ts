@@ -20,11 +20,11 @@ async function create(): Promise<LoadedLandmarker> {
     FaceLandmarker.createFromOptions(fileset, {
       baseOptions: { modelAssetPath: MODEL_PATH, delegate },
       runningMode: 'VIDEO',
-      // Two, not one: we must be able to *see* a second face to pause on it.
-      numFaces: 2,
+      // Many, not one or two: every extra face in the room must be seen and counted.
+      numFaces: 6,
       outputFaceBlendshapes: true,
       outputFacialTransformationMatrixes: false,
-      minFaceDetectionConfidence: 0.5,
+      minFaceDetectionConfidence: 0.4,
       minFacePresenceConfidence: 0.5,
       minTrackingConfidence: 0.5,
     })
