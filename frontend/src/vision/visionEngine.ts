@@ -5,7 +5,13 @@ import { boundingBox } from './geometry'
 import { estimateHeadPose, PoseSmoother } from './headPose'
 import { drawOverlay, type OverlayOptions } from './overlay'
 import { assessQuality, LumaSampler } from './qualityCheck'
-import type { FrameAnalysis } from './types'
+import { type CrowdScanner, extraFaces } from './crowdScanner'
+import type { BoundingBox, FrameAnalysis } from './types'
+
+/** Grows a box by `by` of its size on every side (tolerates the two models disagreeing on a face's extent). */
+function padBox(b: BoundingBox, by: number): BoundingBox {
+  return { x: b.x - b.width * by, y: b.y - b.height * by, width: b.width * (1 + 2 * by), height: b.height * (1 + 2 * by) }
+}
 
 export type FrameListener = (frame: FrameAnalysis) => void
 
@@ -35,10 +41,14 @@ export class VisionEngine {
   private readonly canvas: HTMLCanvasElement
   private readonly landmarker: FaceLandmarker
 
-  constructor(video: HTMLVideoElement, canvas: HTMLCanvasElement, landmarker: FaceLandmarker) {
+  /** Optional: finds small / distant faces the landmarker misses. Without it, only the landmarker counts. */
+  private scanner: CrowdScanner | null
+
+  constructor(video: HTMLVideoElement, canvas: HTMLCanvasElement, landmarker: FaceLandmarker, scanner: CrowdScanner | null = null) {
     this.video = video
     this.canvas = canvas
     this.landmarker = landmarker
+    this.scanner = scanner
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('2D canvas unavailable')
     this.ctx = ctx
@@ -68,6 +78,7 @@ export class VisionEngine {
     cancelAnimationFrame(this.raf)
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
     this.pose.reset()
+    this.scanner?.reset()
   }
 
   private tick = () => {
@@ -94,9 +105,20 @@ export class VisionEngine {
     const latencyMs = performance.now() - t0
 
     const faces = result.faceLandmarks ?? []
-    const faceCount = faces.length
-    const primary = faceCount > 0 ? faces[0] : null
+    const primary = faces.length > 0 ? faces[0] : null
     const bbox = primary ? boundingBox(primary) : null
+
+    // Crowd scan: anyone the landmarker did not already report (small, distant, partly hidden).
+    // The rule is "exactly one face anywhere in view", so these all count.
+    let extra: BoundingBox[] = []
+    if (this.scanner) {
+      const known = faces.map((f) => padBox(boundingBox(f), 0.15))
+      extra = extraFaces(this.scanner.update(v, now), known)
+      // The detector alone seeing one face while the landmarker sees none is not a "single face":
+      // we have no landmarks to judge it by. Two or more is still clearly a crowd.
+      if (faces.length === 0 && extra.length < 2) extra = []
+    }
+    const faceCount = faces.length + extra.length
 
     if (this.frameIndex++ % LUMA_EVERY_N_FRAMES === 0) {
       this.brightness = this.luma.sample(v, faceCount === 1 ? bbox : null)
@@ -105,6 +127,7 @@ export class VisionEngine {
     let analysis: FrameAnalysis = {
       timestamp: now,
       faceCount,
+      extraFaces: extra.length,
       pose: null,
       eyes: null,
       blinked: false,
@@ -136,7 +159,7 @@ export class VisionEngine {
       this.pose.reset()
     }
 
-    drawOverlay(this.ctx, faces, this.overlay)
+    drawOverlay(this.ctx, faces, this.overlay, extra)
     this.listeners.forEach((fn) => fn(analysis))
   }
 

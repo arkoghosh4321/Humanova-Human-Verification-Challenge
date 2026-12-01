@@ -4,6 +4,7 @@ import { ChallengeRunner } from '../challenges/challengeRunner'
 import { ProctorController } from '../proctoring/proctorController'
 import { useVerification } from '../store/verificationStore'
 import { CameraError, startCamera, stopCamera } from '../vision/camera'
+import { CrowdScanner } from '../vision/crowdScanner'
 import { loadFaceLandmarker } from '../vision/faceLandmarker'
 import { SpoofMonitor } from '../vision/spoofInference'
 import { VisionEngine } from '../vision/visionEngine'
@@ -100,7 +101,14 @@ export function useVisionSession(videoRef: RefObject<HTMLVideoElement | null>, c
       s.setModel('ready', loaded.delegate)
       s.log('pass', 'vision', `Camera live · ${track?.width ?? '?'}×${track?.height ?? '?'} · face tracking on-device`)
 
-      const engine = new VisionEngine(video, canvas, loaded.landmarker)
+      // The crowd scanner (small / distant faces) is an add-on: if it can't load,
+      // verification still works with the landmarker alone, and we say so in the log.
+      const scanner = await CrowdScanner.load().catch((err: Error) => {
+        s.log('warn', 'vision', `Wide-area face scan unavailable: ${err.message}`)
+        return null
+      })
+      if (scanner) s.log('pass', 'vision', 'Wide-area face scan on · distant faces are counted')
+      const engine = new VisionEngine(video, canvas, loaded.landmarker, scanner)
       engine.overlay.showMesh = useVerification.getState().showMesh
       engineRef.current = engine
 

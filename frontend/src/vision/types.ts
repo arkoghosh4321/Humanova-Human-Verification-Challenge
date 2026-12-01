@@ -44,7 +44,10 @@ export interface EyeState {
 
 export interface FrameAnalysis {
   timestamp: number
+  /** Everyone visible in the frame, near or far (candidate included). */
   faceCount: number
+  /** How many of those faces are small / distant ones found by the crowd scanner. */
+  extraFaces: number
   pose: HeadPose | null
   eyes: EyeState | null
   /** True only on the frame where a complete blink (close → open) finished. */
